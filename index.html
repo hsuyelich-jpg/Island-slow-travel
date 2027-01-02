@@ -1,0 +1,2191 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>島嶼慢旅｜Island Slow Travel</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- D3 & TopoJSON for real Taiwan county boundaries -->
+  <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
+  <!-- Google Fonts: Noto Serif TC, Noto Sans TC, Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            cream: '#F6F2EA',
+            linen: '#EFE9DE',
+            surface: '#FFFFFF',
+            borderWarm: '#E5DDD0',
+            charcoal: '#2D362E',
+            stone: '#6E6B63',
+            terracotta: '#B47B56',
+            terracottaDark: '#9A6340',
+            sage: '#6A7D6C',
+            sageDark: '#536455',
+            sand: '#D8CBB8',
+          },
+          fontFamily: {
+            serif: ['"Noto Serif TC"', 'Georgia', 'serif'],
+            sans: ['"Noto Sans TC"', '"Inter"', 'system-ui', 'sans-serif'],
+          },
+          borderRadius: {
+            card: '16px',
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      background-color: #F6F2EA;
+      color: #2D362E;
+      font-family: 'Noto Sans TC', 'Inter', system-ui, sans-serif;
+    }
+
+    /* D3 TopoJSON county path styles */
+    .county-path {
+      fill: #FEFDF0;
+      stroke: #6B6962;
+      stroke-width: 1.5pt;
+      stroke-linejoin: round;
+      stroke-linecap: round;
+      vector-effect: non-scaling-stroke;
+      cursor: pointer;
+      transition: fill 0.16s ease, stroke 0.16s ease, opacity 0.2s ease;
+    }
+    .county-path:hover {
+      fill: #B47B56;
+      stroke: #2D362E;
+    }
+    .county-path.is-selected {
+      fill: #6A7D6C;
+      stroke: #FFFFFF;
+    }
+    .county-path.is-dimmed {
+      opacity: 0.35;
+    }
+
+    /* Fade transition for dynamic content */
+    @keyframes fadeSlideUp {
+      from {
+        opacity: 0;
+        transform: translateY(10px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    .fade-in {
+      animation: fadeSlideUp 0.38s ease forwards;
+    }
+
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #EFE9DE;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #C7B9A5;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #B47B56;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-terracotta/20 selection:text-charcoal">
+  <!-- Sticky Header -->
+  <header class="sticky top-0 z-40 border-b border-borderWarm/80 bg-cream/90 backdrop-blur-md">
+    <div class="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6 lg:px-8">
+      <!-- Brand -->
+      <a href="#top" class="flex items-center gap-2.5 group">
+        <span class="inline-flex h-9 w-9 items-center justify-center rounded-full bg-sage text-cream transition-transform group-hover:scale-105">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2C9.5 6 7 9.5 7 14a5 5 0 0 0 10 0c0-4.5-2.5-8-5-12z" />
+            <path d="M12 10v9" />
+          </svg>
+        </span>
+        <div>
+          <span id="nav-brand" class="font-serif text-lg font-bold tracking-wide text-charcoal sm:text-xl">島嶼慢旅</span>
+          <span id="nav-sub" class="hidden text-[11px] uppercase tracking-[0.18em] text-stone sm:block">Island Slow Travel</span>
+        </div>
+      </a>
+
+      <!-- Navigation & Language Toggle -->
+      <div class="flex items-center gap-3 sm:gap-7">
+        <nav class="hidden items-center gap-5 text-sm font-medium text-stone sm:flex" id="main-nav">
+          <button type="button" data-page="explore" onclick="switchPage('explore')" id="nav-explore" class="nav-tab border-b-2 border-terracotta pb-0.5 text-terracotta font-semibold transition-colors hover:text-terracotta">探索台灣</button>
+          <button type="button" data-page="drinks" onclick="switchPage('drinks')" id="nav-drinks" class="nav-tab border-b-2 border-transparent pb-0.5 transition-colors hover:text-terracotta">手搖飲</button>
+          <button type="button" data-page="souvenirs" onclick="switchPage('souvenirs')" id="nav-souvenirs" class="nav-tab border-b-2 border-transparent pb-0.5 transition-colors hover:text-terracotta">伴手禮</button>
+          <button type="button" data-page="transport" onclick="switchPage('transport')" id="nav-transport" class="nav-tab border-b-2 border-transparent pb-0.5 transition-colors hover:text-terracotta">交通指南</button>
+          <button type="button" data-page="scenic-trains" onclick="switchPage('scenic-trains')" id="nav-trains" class="nav-tab border-b-2 border-transparent pb-0.5 transition-colors hover:text-terracotta">觀光列車</button>
+        </nav>
+
+        <!-- Language Switch -->
+        <div
+          role="group"
+          aria-label="Language switch"
+          class="inline-flex items-center rounded-full border border-borderWarm bg-linen p-0.5 text-xs font-semibold"
+        >
+          <button
+            id="btn-zh"
+            type="button"
+            onclick="setLanguage('zh')"
+            class="rounded-full px-3 py-1.5 transition-all bg-charcoal text-cream shadow-sm"
+          >
+            中
+          </button>
+          <button
+            id="btn-en"
+            type="button"
+            onclick="setLanguage('en')"
+            class="rounded-full px-3 py-1.5 transition-all text-stone hover:text-charcoal"
+          >
+            EN
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mobile Navigation Tabs -->
+    <div class="flex overflow-x-auto border-t border-borderWarm/60 bg-cream/95 px-4 py-2 sm:hidden">
+      <div class="flex min-w-max items-center gap-2 text-xs font-medium">
+        <button type="button" data-page="explore" onclick="switchPage('explore')" class="nav-tab rounded-full px-3.5 py-1.5 bg-charcoal text-cream transition-all" id="mnav-explore">探索台灣</button>
+        <button type="button" data-page="drinks" onclick="switchPage('drinks')" class="nav-tab rounded-full px-3.5 py-1.5 text-stone hover:text-charcoal transition-all" id="mnav-drinks">手搖飲</button>
+        <button type="button" data-page="souvenirs" onclick="switchPage('souvenirs')" class="nav-tab rounded-full px-3.5 py-1.5 text-stone hover:text-charcoal transition-all" id="mnav-souvenirs">伴手禮</button>
+        <button type="button" data-page="transport" onclick="switchPage('transport')" class="nav-tab rounded-full px-3.5 py-1.5 text-stone hover:text-charcoal transition-all" id="mnav-transport">交通指南</button>
+        <button type="button" data-page="scenic-trains" onclick="switchPage('scenic-trains')" class="nav-tab rounded-full px-3.5 py-1.5 text-stone hover:text-charcoal transition-all" id="mnav-trains">觀光列車</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero Section -->
+    <section id="hero-section" class="relative overflow-hidden border-b border-borderWarm/60 bg-gradient-to-b from-cream via-linen/50 to-cream py-12 sm:py-16 lg:py-20">
+      <div class="mx-auto max-w-4xl px-4 text-center sm:px-6 lg:px-8">
+        <p id="hero-eyebrow" class="text-xs font-semibold uppercase tracking-[0.26em] text-terracotta sm:text-sm">
+          SLOW TRAVEL IN TAIWAN
+        </p>
+        <h1 id="hero-title" class="mt-3 font-serif text-3xl font-bold tracking-wide text-charcoal sm:text-4xl lg:text-5xl">
+          島嶼慢旅，探索臺灣的美好日常
+        </h1>
+        <p id="hero-desc" class="mx-auto mt-5 max-w-2xl text-sm leading-relaxed text-stone sm:text-base">
+          放慢腳步，從北到南、從山林到海岸，點選地圖探索每一座城市的風景、老街與在地滋味，搭配鐵道與捷運，開啟屬於你的溫柔環島
+        </p>
+      </div>
+    </section>
+
+    <!-- Section 1 & 2: Interactive Taiwan Map + County Details -->
+    <section id="explore" class="page-section py-12 sm:py-16 lg:py-20">
+      <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        <!-- Section Header -->
+        <div class="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p id="map-eyebrow" class="text-xs font-semibold uppercase tracking-[0.22em] text-terracotta">
+              INTERACTIVE MAP
+            </p>
+            <h2 id="map-title" class="mt-1.5 font-serif text-2xl font-bold text-charcoal sm:text-3xl">
+              選擇你的下一站
+            </h2>
+            <p id="map-subtitle" class="mt-1 text-sm text-stone">
+              點選台灣地圖或下方縣市標籤，瀏覽在地熱門景點與必吃美食。
+            </p>
+          </div>
+          <!-- Region Filter Pills -->
+          <div id="region-filters" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <!-- Two-Column Layout: Map (Left) + Details (Right) -->
+        <div class="grid grid-cols-1 gap-8 lg:grid-cols-12">
+          <!-- Left: Interactive Map Card -->
+          <div class="lg:col-span-5">
+            <div class="rounded-card border border-borderWarm bg-surface p-5 shadow-sm sm:p-6">
+              <div class="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-stone">
+                <span id="map-hint" class="font-medium">點擊縣市切換資訊</span>
+                <div class="flex items-center gap-3">
+                  <span class="flex items-center gap-1.5">
+                    <span class="inline-block h-2.5 w-2.5 rounded-full bg-sage"></span>
+                    <span id="legend-selected">已選擇</span>
+                  </span>
+                  <span class="flex items-center gap-1.5">
+                    <span class="inline-block h-2.5 w-2.5 rounded-full bg-terracotta"></span>
+                    <span id="legend-hover">滑過</span>
+                  </span>
+                </div>
+              </div>
+
+              <!-- Detailed Interactive SVG Map of Taiwan (22 Counties/Cities) -->
+              <div class="relative mx-auto w-full max-w-[400px]">
+                <div id="mapWrap" class="relative flex min-h-[420px] w-full items-center justify-center p-1">
+                  <div id="statusText" class="text-xs font-medium text-stone">載入縣市邊界資料中...</div>
+                </div>
+              </div>
+
+              <!-- Quick Select County Chips -->
+              <div class="mt-5 border-t border-borderWarm/70 pt-4">
+                <p id="quick-select-label" class="mb-2.5 text-xs font-semibold text-stone">快速選擇縣市：</p>
+                <div id="county-chips" class="flex flex-wrap gap-1.5"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Selected County Details -->
+          <div class="lg:col-span-7">
+            <div id="county-details" class="rounded-card border border-borderWarm bg-surface p-6 shadow-sm sm:p-8">
+              <!-- Populated dynamically by JS -->
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2.5: Taiwan Bubble Tea & Hand-Shaken Drinks -->
+    <section id="drinks" class="page-section hidden border-t border-borderWarm/80 bg-cream py-14 sm:py-20">
+      <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        <!-- Editorial Header -->
+        <div class="mb-10">
+          <p id="drinks-eyebrow" class="text-xs font-semibold uppercase tracking-[0.22em] text-terracotta">
+            TAIWAN TEA CULTURE
+          </p>
+          <h2 id="drinks-title" class="mt-2 font-serif text-2xl font-bold text-charcoal sm:text-3xl lg:text-4xl">
+            台灣手搖飲品牌圖鑑
+          </h2>
+          <p id="drinks-subtitle" class="mt-2 text-sm text-stone sm:text-base">
+            從街角老字號到質感新派茶飲，收集島嶼最經典的一杯日常。
+          </p>
+        </div>
+
+        <!-- Drink Brands Responsive Grid -->
+        <div id="drinks-grid" class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <!-- Populated dynamically by JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2.8: Taiwan Souvenirs & Local Shopping -->
+    <section id="souvenirs" class="page-section hidden border-t border-borderWarm/80 bg-linen/40 py-14 sm:py-20">
+      <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        <div class="mb-10">
+          <p id="souvenirs-eyebrow" class="text-xs font-semibold uppercase tracking-[0.22em] text-terracotta">
+            SOUVENIRS & SHOPPING
+          </p>
+          <h2 id="souvenirs-title" class="mt-2 font-serif text-2xl font-bold text-charcoal sm:text-3xl lg:text-4xl">
+            台灣伴手禮專區
+          </h2>
+          <p id="souvenirs-subtitle" class="mt-2 text-sm text-stone sm:text-base">
+            嚴選全台必買經典糕餅、在地特產與好逛好買的特色賣場。
+          </p>
+        </div>
+
+        <div id="souvenirs-grid" class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <!-- Populated dynamically by JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 3: Transportation -->
+    <section id="transport" class="page-section hidden border-t border-borderWarm/80 bg-linen/60 py-14 sm:py-20">
+      <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        <!-- Editorial Header -->
+        <div class="mb-10">
+          <p id="trans-eyebrow" class="text-xs font-semibold uppercase tracking-[0.22em] text-terracotta">
+            GETTING AROUND TAIWAN
+          </p>
+          <h2 id="trans-title" class="mt-2 font-serif text-2xl font-bold text-charcoal sm:text-3xl lg:text-4xl">
+            搭乘鐵道，輕鬆環島。
+          </h2>
+          <p id="trans-subtitle" class="mt-2 text-sm text-stone sm:text-base">
+            訂票、查時刻與路線圖，出發前一次掌握。
+          </p>
+        </div>
+
+        <!-- 6-Card Responsive Grid (1 col mobile, 2 cols tablet, 3 cols desktop) -->
+        <div id="transport-grid" class="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          <!-- Populated dynamically by JS -->
+        </div>
+
+        <!-- Disclaimer Note -->
+        <p id="trans-note" class="mt-8 text-xs leading-relaxed text-stone">
+          提醒：各系統班次、票價、營運時間與訂票規則請以官方網站最新公告為準。
+        </p>
+      </div>
+    </section>
+
+    <!-- Section 3.5: Scenic Trains -->
+    <section id="scenic-trains" class="page-section hidden border-t border-borderWarm/80 bg-cream py-14 sm:py-20">
+      <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        <div class="mb-10">
+          <p id="trains-eyebrow" class="text-xs font-semibold uppercase tracking-[0.22em] text-terracotta">
+            SCENIC RAIL JOURNEYS
+          </p>
+          <h2 id="trains-title" class="mt-2 font-serif text-2xl font-bold text-charcoal sm:text-3xl lg:text-4xl">
+            台灣觀光列車專區
+          </h2>
+          <p id="trains-subtitle" class="mt-2 text-sm text-stone sm:text-base">
+            搭上風格獨具的鐵道列車，用窗外流動的山海風景慢遊台灣。
+          </p>
+        </div>
+
+        <div id="trains-grid" class="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          <!-- Populated dynamically by JS -->
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Minimal Editorial Footer -->
+  <footer class="border-t border-borderWarm bg-cream py-8">
+    <div class="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 text-xs text-stone sm:flex-row sm:px-6 lg:px-8">
+      <p id="footer-copy">© 2027 島嶼慢旅 · 探索臺灣的美好日常</p>
+      <p id="footer-note" class="text-center sm:text-right">地圖素材：Taiwan.md — taiwan-location-map.svg (Wikimedia Commons, CC BY-SA 3.0)</p>
+    </div>
+  </footer>
+
+  <script>
+    // =========================================================
+    // 1. UI Localization Strings (zh / en)
+    // =========================================================
+    const UI = {
+      zh: {
+        navBrand: '島嶼慢旅',
+        navSub: 'Island Slow Travel',
+        navExplore: '探索台灣',
+        navDrinks: '手搖飲',
+        navSouvenirs: '伴手禮',
+        navTransport: '交通指南',
+        navTrains: '觀光列車',
+        heroEyebrow: 'SLOW TRAVEL IN TAIWAN',
+        heroTitle: '島嶼慢旅，探索臺灣的美好日常',
+        heroDesc: '放慢腳步，從北到南、從山林到海岸，點選地圖探索每一座城市的風景、老街與在地滋味，搭配鐵道與捷運，開啟屬於你的溫柔環島',
+        mapEyebrow: 'INTERACTIVE MAP',
+        mapTitle: '選擇你的下一站',
+        mapSubtitle: '點選台灣地圖或下方縣市標籤，瀏覽在地熱門景點與必吃美食。',
+        mapHint: '點擊縣市切換資訊',
+        legendSelected: '已選擇',
+        legendHover: '滑過',
+        quickSelectLabel: '快速選擇縣市：',
+        labelLienchiang: '連江縣（馬祖）',
+        labelKinmen: '金門縣',
+        labelPenghu: '澎湖縣',
+        labelIslandsGroup: '離島',
+        drinksEyebrow: 'TAIWAN TEA CULTURE',
+        drinksTitle: '台灣手搖飲品牌圖鑑',
+        drinksSubtitle: '從街角老字號到質感新派茶飲，收集島嶼最經典的一杯日常。',
+        souvenirsEyebrow: 'SOUVENIRS & SHOPPING',
+        souvenirsTitle: '台灣伴手禮專區',
+        souvenirsSubtitle: '嚴選全台必買經典糕餅、在地特產與好逛好買的特色賣場。',
+        transEyebrow: 'GETTING AROUND TAIWAN',
+        transTitle: '搭乘鐵道，輕鬆環島。',
+        transSubtitle: '訂票、查時刻與路線圖，出發前一次掌握。',
+        transNote: '提醒：各系統班次、票價、營運時間與訂票規則請以官方網站最新公告為準。',
+        trainsEyebrow: 'SCENIC RAIL JOURNEYS',
+        trainsTitle: '台灣觀光列車專區',
+        trainsSubtitle: '搭上風格獨具的鐵道列車，用窗外流動的山海風景慢遊台灣。',
+        footerCopy: '© 2027 島嶼慢旅 · 探索臺灣的美好日常',
+        regions: {
+          all: '全部',
+          north: '北部',
+          central: '中部',
+          south: '南部',
+          east: '東部',
+          islands: '離島',
+        },
+        googleMapBtn: 'Google 地圖 ↗',
+        officialSiteBtn: '官方網站 ↗',
+        bookingBtn: '訂票連結 ↗',
+        attractionsHeading: '在地熱門景點',
+        foodsHeading: '必吃在地美食',
+      },
+      en: {
+        navBrand: 'Island Slow Travel',
+        navSub: 'Explore Taiwan',
+        navExplore: 'Explore',
+        navDrinks: 'Tea Drinks',
+        navSouvenirs: 'Souvenirs',
+        navTransport: 'Transit',
+        navTrains: 'Scenic Trains',
+        heroEyebrow: 'SLOW TRAVEL IN TAIWAN',
+        heroTitle: 'Slow down and discover Taiwan’s everyday beauty.',
+        heroDesc: 'From north to south, mountains to coasts, click the map to explore local sights, old streets, and street eats—paired with seamless rail and metro guides.',
+        mapEyebrow: 'INTERACTIVE MAP',
+        mapTitle: 'Choose Your Next Stop',
+        mapSubtitle: 'Click the map or county chips below to browse highlights and local favorites.',
+        mapHint: 'Click a county to switch',
+        legendSelected: 'Selected',
+        legendHover: 'Hover',
+        quickSelectLabel: 'Quick select county:',
+        labelLienchiang: 'Lienchiang (Matsu)',
+        labelKinmen: 'Kinmen',
+        labelPenghu: 'Penghu',
+        labelIslandsGroup: 'Islands',
+        drinksEyebrow: 'TAIWAN TEA CULTURE',
+        drinksTitle: 'Taiwan Bubble Tea Directory',
+        drinksSubtitle: 'From nostalgic corner stalls to modern craft tea houses across the island.',
+        souvenirsEyebrow: 'SOUVENIRS & SHOPPING',
+        souvenirsTitle: 'Taiwan Souvenirs & Shopping',
+        souvenirsSubtitle: 'Curated local pastries, specialties, and popular island retail stores.',
+        transEyebrow: 'GETTING AROUND TAIWAN',
+        transTitle: 'Explore the island by rail.',
+        transSubtitle: 'Bookings, timetables, and route maps—all in one place.',
+        transNote: 'Note: Please refer to official operator websites for the latest schedules, fares, and ticketing policies.',
+        trainsEyebrow: 'SCENIC RAIL JOURNEYS',
+        trainsTitle: 'Taiwan Scenic Trains',
+        trainsSubtitle: 'Ride Taiwan’s themed rail journeys for unforgettable coastal and mountain views.',
+        footerCopy: '© 2027 Island Slow Travel · Discover Taiwan',
+        regions: {
+          all: 'All',
+          north: 'North',
+          central: 'Central',
+          south: 'South',
+          east: 'East',
+          islands: 'Islands',
+        },
+        googleMapBtn: 'Google Maps ↗',
+        officialSiteBtn: 'Official Site ↗',
+        bookingBtn: 'Book Tickets ↗',
+        attractionsHeading: 'Top Attractions',
+        foodsHeading: 'Local Eats',
+      },
+    };
+
+    // =========================================================
+    // 2. Taiwan 22 Counties/Cities Data
+    // =========================================================
+    const COUNTY_DATA = [
+      {
+        id: 'taipei',
+        region: 'north',
+        name: { zh: '臺北市', en: 'Taipei City' },
+        aliases: ['台北市'],
+        intro: { zh: '融合百年歷史街區、現代都會節奏與近郊山林步道的首都城市。', en: 'Taiwan’s vibrant capital blending historic alleys, modern transit, and misty mountain trails.' },
+        attractions: [
+          { name: { zh: '陽明山國家公園', en: 'Yangmingshan National Park' }, desc: { zh: '火山地熱、擎天崗草原與四季花季交織的都會後花園。', en: 'Volcanic landscapes, grasslands, and seasonal blooms minutes from the city.' }, mapQuery: '陽明山國家公園' },
+          { name: { zh: '大稻埕・迪化街', en: 'Dadaocheng & Dihua St.' }, desc: { zh: '紅磚洋樓、南北貨老店與文創選物並存的人文歷史街區。', en: 'Historic merchant street famed for red-brick arcades and craft boutiques.' }, mapQuery: '大稻埕迪化街' },
+          { name: { zh: '西門町', en: 'Ximending' }, desc: { zh: '匯聚街頭文化、百年紅樓與潮流美食的活力商圈。', en: 'Lively youth district home to The Red House and bustling night stalls.' }, mapQuery: '西門町' },
+          { name: { zh: '四四南村', en: 'Four Four South Village' }, desc: { zh: '信義區保存完好的眷村聚落，可遠眺台北 101。', en: 'Preserved military dependents’ village offering iconic Taipei 101 views.' }, mapQuery: '四四南村' },
+          { name: { zh: '寧夏夜市', en: 'Ningxia Night Market' }, desc: { zh: '台北老字號小吃雲集的經典夜市，米其林必比登推薦常客。', en: 'Classic night market beloved for traditional Taiwanese street eats.' }, mapQuery: '寧夏夜市' },
+          { name: { zh: '饒河街觀光夜市', en: 'Raohe Street Night Market' }, desc: { zh: '松山慈祐宮旁的經典觀光夜市，胡椒餅與藥燉排骨遠近馳名。', en: 'Iconic temple-side night market famed for black pepper buns.' }, mapQuery: '饒河街觀光夜市' },
+          { name: { zh: '艋舺龍山寺', en: 'Lungshan Temple' }, desc: { zh: '建於1738年的百年古剎，萬華最具代表性的信仰與歷史地標。', en: 'Historic 1738 temple in Wanhua celebrated for ornate architecture.' }, mapQuery: '艋舺龍山寺' },
+          { name: { zh: '新富町文化市場', en: 'Shinfuching Cultural Market' }, desc: { zh: 'U字型日治時期古蹟市場，結合老市場記憶與當代美學空間。', en: 'Restored U-shaped historic market blending heritage with exhibitions.' }, mapQuery: '新富町文化市場' },
+          { name: { zh: '華西街觀光夜市', en: 'Huaxi Street Night Market' }, desc: { zh: '台灣第一座觀光夜市，保留濃厚艋舺傳統風情與米其林小吃。', en: 'Taiwan’s first tourist night market in Wanhua with classic stalls.' }, mapQuery: '華西街觀光夜市' },
+          { name: { zh: '廣州街夜市', en: 'Guangzhou Street Night Market' }, desc: { zh: '緊鄰龍山寺的在地熱鬧夜市，從早吃到晚的萬華美食聚落。', en: 'Bustling night market next to Lungshan Temple full of local eats.' }, mapQuery: '廣州街夜市' },
+          { name: { zh: '梧州街夜市', en: 'Wuzhou Street Night Market' }, desc: { zh: '萬華在地人常逛的平價夜市，蚵仔伯與古早味小吃深受喜愛。', en: 'Neighborhood Wanhua night market prized for affordable street food.' }, mapQuery: '梧州街夜市' },
+          { name: { zh: '松山文創園區（松菸）', en: 'Songshan Cultural and Creative Park' }, desc: { zh: '舊松山菸廠改造的文創基地，融合歷史建築、展覽與綠意生態池。', en: 'Historic tobacco factory turned vibrant design, art, and garden hub.' }, mapQuery: '松山文創園區' },
+          { name: { zh: '誠品生活松菸（24小時書店）', en: 'eslite spectrum Songyan (24HR)' }, desc: { zh: '台北 24 小時不打烊的文化地標，集結書店、黑膠、電影院與生活選物。', en: 'Taipei’s iconic 24-hour bookstore featuring vinyl records, cinema, and crafts.' }, mapQuery: '誠品生活松菸' },
+        ],
+        foods: [
+          { name: { zh: '阜杭豆漿', en: 'Fuhang Soy Milk' }, desc: { zh: '厚燒餅夾油條與鹹豆漿，台北最具代表性的排隊早餐。', en: 'Iconic breakfast spot famed for thick flatbread and savory soy milk.' }, mapQuery: '阜杭豆漿' },
+          { name: { zh: '林東芳牛肉麵', en: 'Lin Dong Fang Beef Noodles' }, desc: { zh: '溫潤藥膳紅燒湯頭搭配半筋半肉，老饕必訪。', en: 'Beloved beef noodle shop with fragrant herbal broth.' }, mapQuery: '林東芳牛肉麵' },
+          { name: { zh: '劉芋仔蛋黃芋餅', en: 'Liu Yu Zi Taro Balls' }, desc: { zh: '寧夏夜市超人氣酥脆芋泥丸，香甜綿密。', en: 'Crispy taro balls stuffed with salted egg yolk at Ningxia Night Market.' }, mapQuery: '劉芋仔蛋黃芋餅' },
+          { name: { zh: '雙連圓仔湯', en: 'Shuanglian Tangyuan' }, desc: { zh: '傳承逾七十年的老字號甜品，招牌溫熱燒麻糬與冰品深受喜愛。', en: 'Heritage dessert shop prized for warm chewy mochi dusted in peanut powder.' }, mapQuery: '雙連圓仔湯' },
+          { name: { zh: '佳德鳳梨酥', en: 'Chia Te Bakery' }, desc: { zh: '台北最具代表性的排隊伴手禮名店，外皮酥香、內餡溫潤不甜膩。', en: 'Iconic Taipei souvenir bakery famed for golden buttery pineapple cakes.' }, mapQuery: '佳德鳳梨酥' },
+        ],
+      },
+      {
+        id: 'newtaipei',
+        region: 'north',
+        name: { zh: '新北市', en: 'New Taipei City' },
+        aliases: [],
+        intro: { zh: '環繞台北盆地，坐擁山城老街、北海岸奇岩與翠綠森林瀑布。', en: 'Surrounding Taipei with mountain towns, dramatic coastlines, and waterfall forests.' },
+        attractions: [
+          { name: { zh: '九份老街', en: 'Jiufen Old Street' }, desc: { zh: '山海交錯的階梯聚落，傍晚紅燈籠點亮最具詩意。', en: 'Lantern-lit hillside lanes overlooking the Pacific Ocean.' }, mapQuery: '九份老街' },
+          { name: { zh: '滿月圓國家森林遊樂區', en: 'Manyueyuan Forest' }, desc: { zh: '柳杉林與雙瀑布相伴的森林浴步道，秋季賞楓絕佳。', en: 'Lush cedar forest with twin waterfalls and autumn maples.' }, mapQuery: '滿月圓國家森林遊樂區' },
+          { name: { zh: '內洞國家森林遊樂區', en: 'Neidong Forest' }, desc: { zh: '負離子含量極高的三層瀑布與平緩無障礙步道。', en: 'Easy riverside trail leading to a mist-filled three-tiered waterfall.' }, mapQuery: '內洞國家森林遊樂區' },
+          { name: { zh: '淡水老街・紅毛城', en: 'Tamsui & Fort San Domingo' }, desc: { zh: '河岸夕陽、殖民時期紅磚古蹟與悠閒渡輪風景。', en: 'Harborfront sunsets and centuries-old red-brick fortresses.' }, mapQuery: '淡水老街' },
+          { name: { zh: '樂華夜市', en: 'Lehua Night Market' }, desc: { zh: '中永和最具規模的在地夜市，美食選擇豐富。', en: 'Bustling neighborhood night market packed with local favorites.' }, mapQuery: '樂華夜市' },
+          { name: { zh: '跳石車站（跳石公車站）', en: 'Tiaoshi Bus Stop' }, desc: { zh: '北海岸最美海景公車站，緊鄰湛藍太平洋海岸線。', en: 'Scenic coastal bus stop right along the turquoise North Coast shoreline.' }, mapQuery: '跳石公車站' },
+          { name: { zh: '金山老街（金包里老街）', en: 'Jinshan Old Street' }, desc: { zh: '北海岸歷史最悠久的老街，廟口鴨肉與地瓜伴手禮必訪。', en: 'Historic coastal old street famed for temple-front duck and sweet potatoes.' }, mapQuery: '金山老街' },
+        ],
+        foods: [
+          { name: { zh: '阿柑姨芋圓', en: 'Ah Gan Yi Taro Balls' }, desc: { zh: '九份山城必吃手工芋圓，邊吃邊眺望基隆嶼海景。', en: 'Chewy handmade taro balls with sweeping coastal views.' }, mapQuery: '阿柑姨芋圓' },
+          { name: { zh: '淡水阿給老店', en: 'Tamsui Agei' }, desc: { zh: '油豆腐包入冬粉並淋上甜辣醬的淡水經典小吃。', en: 'Tamsui specialty of tofu pockets stuffed with glass noodles.' }, mapQuery: '淡水文化阿給' },
+          { name: { zh: '九份阿蘭草仔粿', en: 'Ah Lan Caozai Kueh' }, desc: { zh: '外皮Q軟帶艾草清香，菜脯米與紅豆內餡超受歡迎。', en: 'Chewy mugwort rice cakes stuffed with savory radish or sweet red bean.' }, mapQuery: '阿蘭草仔粿' },
+        ],
+      },
+      {
+        id: 'keelung',
+        region: 'north',
+        name: { zh: '基隆市', en: 'Keelung City' },
+        aliases: [],
+        intro: { zh: '海風與雨絲交織的港口山城，擁有全台最著名的廟口夜市文化。', en: 'A misty harbor city celebrated for its maritime history and iconic night market.' },
+        attractions: [
+          { name: { zh: '和平島地質公園', en: 'Heping Island Geopark' }, desc: { zh: '海蝕豆腐岩、天然海水泳池與壯麗海天一色景觀。', en: 'Sculpted coastal rock formations and natural seawater pools.' }, mapQuery: '和平島地質公園' },
+          { name: { zh: '正濱漁港色彩屋', en: 'Zhengbin Fishing Port' }, desc: { zh: '港邊繽紛彩繪屋倒映水面，是人氣拍照打卡地標。', en: 'Rainbow-painted harbor houses reflected on calm waters.' }, mapQuery: '正濱漁港色彩屋' },
+          { name: { zh: '基隆廟口夜市', en: 'Keelung Miaokou Night Market' }, desc: { zh: '百年奠濟宮旁的一級美食戰區，鼎邊趖與天婦羅必嚐。', en: 'Historic temple-side night market famous for seafood snacks.' }, mapQuery: '基隆廟口夜市' },
+          { name: { zh: '忘憂谷（望幽谷）', en: 'Wangyou Valley' }, desc: { zh: '八斗子翠綠V型山谷步道，登高眺望湛藍海景與基隆嶼。', en: 'Scenic coastal valley trail overlooking turquoise waters and Keelung Islet.' }, mapQuery: '基隆忘憂谷' },
+          { name: { zh: '國立海洋科技博物館（海科館）', en: 'National Museum of Marine Science & Technology' }, desc: { zh: '結合海洋生態展示、沉浸式劇場與八斗子海景的知性景點。', en: 'Interactive marine science museum located beside Badouzi Harbor.' }, mapQuery: '國立海洋科技博物館' },
+        ],
+        foods: [
+          { name: { zh: '天盛舖營養三明治（58號攤位）', en: 'Tian Sheng Pu Sandwich (Stall 58)' }, desc: { zh: '廟口夜市人氣58號攤位，現炸酥脆麵包夾入滷蛋、火腿與黃瓜。', en: 'Iconic Stall 58 crispy fried bun with braised egg, ham, and cucumber.' }, mapQuery: '天盛舖營養三明治' },
+          { name: { zh: '吳記螃蟹羹・油飯（第5號攤）', en: 'Wu Ji Crab Soup & Sticky Rice (Stall 5)' }, desc: { zh: '基隆廟口第5號攤位，料多鮮甜的螃蟹羹搭配粒粒分明古早味油飯。', en: 'Famous Stall 5 serving rich crab thick soup paired with savory sticky rice.' }, mapQuery: '吳記螃蟹羹油飯' },
+          { name: { zh: '天一香肉羹順', en: 'Tian Yi Xiang' }, desc: { zh: '招牌滷肉飯搭配清甜肉羹，是在地人的日常美味。', en: 'Savory braised pork rice paired with clear pork thick soup.' }, mapQuery: '天一香肉羹順' },
+          { name: { zh: '連珍糕餅店', en: 'Lian Zhen Bakery' }, desc: { zh: '百年老店招牌「芋泥球」，綿密香濃、甜而不膩，基隆必買甜點。', en: 'Century-old bakery famous for its velvety handmade taro balls.' }, mapQuery: '基隆連珍糕餅店' },
+        ],
+      },
+      {
+        id: 'taoyuan',
+        region: 'north',
+        name: { zh: '桃園市', en: 'Taoyuan City' },
+        aliases: [],
+        intro: { zh: '台灣國門之都，兼具客家古鎮、大溪老街與拉拉山巨木雲海。', en: 'Taiwan’s gateway blending Hakka heritage, riverside old streets, and ancient cypress forests.' },
+        attractions: [
+          { name: { zh: '拉拉山國家森林遊樂區', en: 'Lalashan Forest' }, desc: { zh: '千年紅檜巨木群環繞，避暑與森呼吸的北橫秘境。', en: 'Ancient giant red cypress groves along the misty mountain ridge.' }, mapQuery: '拉拉山國家森林遊樂區' },
+          { name: { zh: '大溪老街', en: 'Daxi Old Street' }, desc: { zh: '巴洛克立面牌樓與傳統木藝文化交融的百年老街。', en: 'Ornate Baroque facades and traditional woodcraft workshops.' }, mapQuery: '大溪老街' },
+          { name: { zh: '中壢觀光夜市', en: 'Zhongli Night Market' }, desc: { zh: '南桃園最熱鬧的夜市，從早排到晚的在地小吃齊聚。', en: 'Taoyuan’s liveliest night market packed with street treats.' }, mapQuery: '中壢觀光夜市' },
+          { name: { zh: 'Xpark 水族館', en: 'Xpark Aquarium' }, desc: { zh: '桃園青埔都會型水生公園，以夢幻水母牆與沉浸式光影聞名。', en: 'Modern urban aquarium famed for jellyfish galleries and immersive lighting.' }, mapQuery: 'Xpark 桃園' },
+          { name: { zh: '華泰名品城 Outlet', en: 'GLORIA OUTLETS' }, desc: { zh: '鄰近桃園高鐵站的露天美式 Outlet，集結國際精品與餐飲。', en: 'Open-air outlet village next to Taoyuan HSR with international brands.' }, mapQuery: '華泰名品城' },
+          { name: { zh: '角板山行館園區', en: 'Jiaobanshan Park' }, desc: { zh: '復興區群山環抱的賞梅與散步勝地，俯瞰大漢溪谷風光。', en: 'Scenic highland park famed for plum blossoms and Dahan River valley views.' }, mapQuery: '角板山行館' },
+        ],
+        foods: [
+          { name: { zh: '大溪老阿伯現滷豆干', en: 'Daxi Old Uncle Braised Tofu' }, desc: { zh: '滷得入味的大溪豆干與百頁，淋上特調蒜蓉辣醬超對味。', en: 'Fragrant braised dried tofu drizzled with garlicky chili sauce.' }, mapQuery: '老阿伯現滷豆干' },
+          { name: { zh: '簡師傅麻辣臭豆腐', en: 'Master Jian Stinky Tofu' }, desc: { zh: '中壢夜市排隊名店，湯頭香麻濃郁、豆腐吸滿湯汁。', en: 'Famous Zhongli night market stall serving spicy braised stinky tofu.' }, mapQuery: '簡師傅麻辣臭豆腐' },
+          { name: { zh: '中壢新明老牌牛肉麵', en: 'Xinming Beef Noodles' }, desc: { zh: '湯頭濃郁帶微辣香氣，是在地傳承數十年的經典味道。', en: 'Beloved local classic known for its rich, mildly spicy beef broth.' }, mapQuery: '新明老牌牛肉麵' },
+          { name: { zh: '忠貞誠米干', en: 'Zhongzhen Cheng Rice Noodles' }, desc: { zh: '忠貞市場人氣排隊老店，湯頭濃郁鮮甜、米干滑嫩Q彈。', en: 'Beloved Zhongzhen Market stall famed for rich broth and silky rice noodles.' }, mapQuery: '忠貞誠米干' },
+          { name: { zh: '來來米干', en: 'Lai Lai Rice Noodles' }, desc: { zh: '龍岡在地知名滇緬料理，招牌米干配半熟蛋與辣椒超對味。', en: 'Classic Longgang Yunnan eatery serving hearty rice noodles with egg.' }, mapQuery: '來來米干' },
+        ],
+      },
+      {
+        id: 'hsinchu_city',
+        region: 'north',
+        name: { zh: '新竹市', en: 'Hsinchu City' },
+        aliases: [],
+        intro: { zh: '九降風吹拂的古老風城，擁有百年城隍廟與新舊並陳的文青街區。', en: 'The breezy "Windy City" known for centuries-old temples and cozy cafes.' },
+        attractions: [
+          { name: { zh: '新竹都城隍廟', en: 'Hsinchu City God Temple' }, desc: { zh: '香火鼎盛的百年古廟，廟口廣場聚集各式傳統小吃。', en: 'Historic temple surrounded by bustling traditional food stalls.' }, mapQuery: '新竹都城隍廟' },
+          { name: { zh: '南寮漁港・17公里海岸線', en: 'Nanliao Harbor & Coastal Bikeway' }, desc: { zh: '魚鱗天梯與迎風騎行的海景自行車道，夕陽極美。', en: 'Scenic coastal bike path and seaside fish-scale wave breakers.' }, mapQuery: '南寮漁港' },
+          { name: { zh: '清大夜市', en: 'Tsing Hua Night Market' }, desc: { zh: '學生與在地人最愛的美食聚落，平價又豐富。', en: 'Student-favorite food strip loaded with affordable eats.' }, mapQuery: '清大夜市' },
+        ],
+        foods: [
+          { name: { zh: '鴨香飯（廟口）', en: 'Duck Rice (Miaokou)' }, desc: { zh: '煙燻鴨肉鋪在淋滿鴨油的熱白飯上，再加顆半熟荷包蛋。', en: 'Smoked duck over duck-fat rice topped with a runny fried egg.' }, mapQuery: '廟口鴨香飯' },
+          { name: { zh: '河堤上的貓', en: 'Cat on the Levee' }, desc: { zh: '新竹代表性手搖飲名店，招牌「咪咕嚕嚕」口感豐富。', en: 'Iconic Hsinchu bubble tea shop famous for creative toppings.' }, mapQuery: '河堤上的貓' },
+          { name: { zh: '福源花生醬', en: 'Fuyuan Peanut Butter' }, desc: { zh: '新竹必買伴手禮，香濃顆粒花生醬抹吐司超迷人。', en: 'Iconic Hsinchu peanut butter prized for its rich roasted aroma.' }, mapQuery: '福源花生醬' },
+          { name: { zh: '海瑞貢丸', en: 'Hai Ruei Pork Balls' }, desc: { zh: '傳承超過七十年的新竹貢丸老店，口感Q彈多汁，是伴手禮與熱湯必選。', en: 'Historic Hsinchu pork ball icon prized for bouncy, juicy texture.' }, mapQuery: '海瑞貢丸' },
+          { name: { zh: '老鍋休閒農莊（老鍋米粉）', en: 'Old Pot Rice Noodles' }, desc: { zh: '百年製粉世家，提供傳統純米米粉體驗與多款經典拌米粉伴手禮。', en: 'Century-old rice noodle workshop offering authentic Hsinchu rice noodles.' }, mapQuery: '老鍋休閒農莊' },
+        ],
+      },
+      {
+        id: 'hsinchu_county',
+        region: 'north',
+        name: { zh: '新竹縣', en: 'Hsinchu County' },
+        aliases: [],
+        intro: { zh: '山巒起伏的客家原鄉，從內灣支線一路延伸至觀霧雪霸雲海。', en: 'Rolling Hakka hills stretching from vintage rail towns to misty alpine peaks.' },
+        attractions: [
+          { name: { zh: '雪霸國家公園（觀霧）', en: 'Shei-Pa National Park (Guanwu)' }, desc: { zh: '終年雲霧繚繞的森林遊樂區，可遠眺壯麗大霸尖山。', en: 'Cloud-draped forest trails offering views of Mt. Dabajian.' }, mapQuery: '觀霧國家森林遊樂區' },
+          { name: { zh: '北埔老街', en: 'Beipu Old Street' }, desc: { zh: '古蹟密集的客家聚落，適合品嚐擂茶與漫步古厝。', en: 'Historic Hakka village famed for pounded tea and heritage lanes.' }, mapQuery: '北埔老街' },
+          { name: { zh: '竹東夜市', en: 'Zhudong Night Market' }, desc: { zh: '週六限定的超人氣在地夜市，充滿客家特色與人情味。', en: 'Vibrant Saturday-only local night market in Zhudong.' }, mapQuery: '竹東夜市' },
+          { name: { zh: '或者書店', en: 'Or Book Store' }, desc: { zh: '位於竹北新瓦屋旁的質感獨立書店，結合閱讀、選物與蔬食咖啡。', en: 'Warm independent bookstore in Zhubei blending books, crafts, and coffee.' }, mapQuery: '或者書店 竹北' },
+        ],
+        foods: [
+          { name: { zh: '老街一口菜包', en: 'Hakka Chive & Radish Buns' }, desc: { zh: 'Q彈糯米外皮包入滿滿蘿蔔絲，北埔必買客家點心。', en: 'Chewy glutinous rice buns filled with savory shredded radish.' }, mapQuery: '北埔老街一口菜包' },
+          { name: { zh: '北埔擂茶', en: 'Beipu Lei Cha' }, desc: { zh: '親手研磨茶葉、芝麻與堅果，香氣濃郁溫潤。', en: 'Traditional Hakka tea ground with toasted sesame and nuts.' }, mapQuery: '北埔擂茶' },
+        ],
+      },
+      {
+        id: 'miaoli',
+        region: 'central',
+        name: { zh: '苗栗縣', en: 'Miaoli County' },
+        aliases: [],
+        intro: { zh: '舊山線鐵道、溫泉草莓與客家木雕交織的慢活山城。', en: 'Slow-paced hill country known for heritage rails, woodcarving, and strawberries.' },
+        attractions: [
+          { name: { zh: '雪霸國家公園（雪見遊憩區）', en: 'Shei-Pa National Park (Xuejian)' }, desc: { zh: '林道清幽、展望絕佳，是賞鳥與遠眺聖稜線的好去處。', en: 'Peaceful highland forest overlooking the Holy Ridge.' }, mapQuery: '雪見遊憩區' },
+          { name: { zh: '龍騰斷橋', en: 'Longteng Bridge' }, desc: { zh: '紅磚拱橋遺址矗立於山谷間，是苗栗最具代表性的鐵道古蹟。', en: 'Iconic red-brick railway arches rising above a misty valley.' }, mapQuery: '龍騰斷橋' },
+          { name: { zh: '勝興車站', en: 'Shengxing Station' }, desc: { zh: '舊山線最高木造火車站，可漫步老街或體驗鐵道自行車。', en: 'Historic highest timber station on the Old Mountain Line.' }, mapQuery: '勝興車站' },
+          { name: { zh: '飛牛牧場', en: 'Flying Cow Ranch' }, desc: { zh: '通霄廣闊翠綠的丘陵牧場，可餵食動物並品嚐香濃鮮乳製品。', en: 'Scenic hillside dairy farm known for lush meadows and fresh milk treats.' }, mapQuery: '飛牛牧場' },
+          { name: { zh: '通霄日落大道', en: 'Tongxiao Sunset Boulevard' }, desc: { zh: '新埔聯絡道筆直通往西濱海平面，傍晚金黃夕陽倒映海面絕美無比。', en: 'Dramatic straight coastal road framing golden sunsets over the sea.' }, mapQuery: '通霄日落大道' },
+          { name: { zh: '英才夜市', en: 'Yingcai Night Market' }, desc: { zh: '苗栗市在地人逛的溫馨夜市，週三五六熱鬧開市。', en: 'Friendly local night market in Miaoli City.' }, mapQuery: '苗栗英才夜市' },
+        ],
+        foods: [
+          { name: { zh: '江技舊記餛飩', en: 'Jiang Ji Wontons' }, desc: { zh: '皮薄餡滿的招牌肉圓與餛飩湯，飄香逾數十載。', en: 'Long-standing eatery famous for plump wontons and crystal dumplings.' }, mapQuery: '江技舊記餛飩' },
+          { name: { zh: '南庄桂花釀湯圓', en: 'Nanzhuang Osmanthus Tangyuan' }, desc: { zh: '溫熱甜香的桂花釀搭配手工湯圓與新鮮水果。', en: 'Fragrant osmanthus syrup over chewy glutinous rice balls.' }, mapQuery: '南庄桂花巷' },
+          { name: { zh: '垂坤食品', en: 'Chuei Kun Snacks' }, desc: { zh: '苑裡必逛隱藏版伴手禮，肉乾與海苔鬆餅超涮嘴。', en: 'Famous Yuanli snack shop packed with jerky and crispy treats.' }, mapQuery: '垂坤食品' },
+        ],
+      },
+      {
+        id: 'taichung',
+        region: 'central',
+        name: { zh: '臺中市', en: 'Taichung City' },
+        aliases: ['台中市'],
+        intro: { zh: '氣候宜人的文化之都，手搖飲發源重鎮與高山森林兼具。', en: 'Sunny cultural hub famous as the birthplace of bubble tea and lush mountain parks.' },
+        attractions: [
+          { name: { zh: '武陵農場（雪霸國家公園）', en: 'Wuling Farm (Shei-Pa NP)' }, desc: { zh: '四季皆美的高山農場，春賞櫻花、秋賞金黃銀杏。', en: 'Alpine farm famed for spring cherry blossoms and autumn ginkgos.' }, mapQuery: '武陵農場' },
+          { name: { zh: '大雪山國家森林遊樂區', en: 'Dasyueshan Forest' }, desc: { zh: '雲海、神木與國際級賞鳥步道交織的高山秘境。', en: 'High-elevation haven prized for cloud seas and birdwatching.' }, mapQuery: '大雪山國家森林遊樂區' },
+          { name: { zh: '八仙山國家森林遊樂區', en: 'Basianshan Forest' }, desc: { zh: '十文溪清澈溪流與林場鐵道遺跡相伴的療癒森林。', en: 'Forest retreat along crystal mountain streams and logging trails.' }, mapQuery: '八仙山國家森林遊樂區' },
+          { name: { zh: '逢甲夜市', en: 'Fengjia Night Market' }, desc: { zh: '全台最具代表性的創新夜市，美食流行發源地。', en: 'Taiwan’s trendsetting night market packed with creative eats.' }, mapQuery: '逢甲夜市' },
+        ],
+        foods: [
+          { name: { zh: '春水堂創始店', en: 'Chun Shui Tang (Original)' }, desc: { zh: '珍珠奶茶發源地之一，在古色古香茶館品嚐經典滋味。', en: 'Historic teahouse credited with pioneering Taiwan’s bubble milk tea.' }, mapQuery: '春水堂四維創始店' },
+          { name: { zh: '宮原眼科', en: 'Miyahara Ice Cream' }, desc: { zh: '日治時期紅磚建築改造的華麗冰品與伴手禮殿堂。', en: 'Opulent ice cream parlor housed in a restored 1927 eye clinic.' }, mapQuery: '宮原眼科' },
+          { name: { zh: '阿裕壽司', en: 'Ah Yu Sushi' }, desc: { zh: '台中超人氣平價排隊壽司，食材新鮮、選擇極其豐富。', en: 'Beloved Taichung queue-worthy shop serving fresh affordable sushi.' }, mapQuery: '阿裕壽司' },
+          { name: { zh: '太陽堂老店（太陽餅）', en: 'Tai Yang Tang Sun Cake' }, desc: { zh: '台中經典伴手禮老店，層次酥鬆的麥芽內餡入口即化。', en: 'Classic Taichung bakery famous for flaky malt-filled sun cakes.' }, mapQuery: '太陽堂老店 自由路' },
+        ],
+      },
+      {
+        id: 'changhua',
+        region: 'central',
+        name: { zh: '彰化縣', en: 'Changhua County' },
+        aliases: [],
+        intro: { zh: '鹿港古鎮、百年扇形車庫與滿街飄香的肉圓爌肉飯王國。', en: 'Historic heartland famed for Lukang temples, roundhouse rails, and braised pork.' },
+        attractions: [
+          { name: { zh: '鹿港老街・天后宮', en: 'Lukang Old Street & Mazu Temple' }, desc: { zh: '紅磚古厝、九曲巷與百年廟宇構成的活歷史博物館。', en: 'Winding red-brick lanes and one of Taiwan’s oldest Mazu temples.' }, mapQuery: '鹿港老街' },
+          { name: { zh: '扇形車庫', en: 'Changhua Roundhouse' }, desc: { zh: '全台唯一保存完整的火車頭旅館，鐵道迷必朝聖。', en: 'Taiwan’s last surviving circular railway roundhouse.' }, mapQuery: '彰化扇形車庫' },
+          { name: { zh: '精誠夜市', en: 'Jingcheng Night Market' }, desc: { zh: '彰化最大人氣夜市，從酥皮蚵仔煎到排隊地瓜球都有。', en: 'Changhua’s biggest and liveliest night market.' }, mapQuery: '精誠夜市' },
+          { name: { zh: '八卦山大佛風景區', en: 'Baguashan Great Buddha' }, desc: { zh: '彰化最具代表性的地標，可漫步天空步道並遠眺市區夕陽。', en: 'Iconic hillside giant Buddha statue offering panoramic city views.' }, mapQuery: '八卦山大佛風景區' },
+          { name: { zh: '緞帶王觀光工廠', en: 'Ribbon King Tourism Factory' }, desc: { zh: '亞洲首座緞帶主題觀光工廠，擁有繽紛彩虹牆與親子織造體驗。', en: 'Asia’s first ribbon museum featuring colorful walls and DIY crafts.' }, mapQuery: '緞帶王觀光工廠' },
+        ],
+        foods: [
+          { name: { zh: '阿璋肉圓', en: 'Ah Zhang Meatball' }, desc: { zh: '外皮Q彈、內餡香菇肉塊飽滿，電影取景名店。', en: 'Chewy fried meatball packed with pork and shiitake mushrooms.' }, mapQuery: '阿璋肉圓' },
+          { name: { zh: '不二坊蛋黃酥', en: 'Bu Er Fang Egg Yolk Pastry' }, desc: { zh: '酥鬆外皮與鹹甜紅豆蛋黃內餡，中秋必搶伴手禮。', en: 'Flaky pastry filled with red bean paste and salted egg yolk.' }, mapQuery: '不二坊' },
+          { name: { zh: '鹿港王罔麵線糊', en: 'Wang Wang Vermicelli' }, desc: { zh: '百年古早味麵線糊，肉羹滑嫩、柴魚湯頭鮮甜。', en: 'Century-old Lukang noodle soup with tender pork morsels.' }, mapQuery: '王罔麵線糊' },
+        ],
+      },
+      {
+        id: 'nantou',
+        region: 'central',
+        name: { zh: '南投縣', en: 'Nantou County' },
+        aliases: [],
+        intro: { zh: '台灣唯一不靠海的縣市，坐擁日月潭、合歡山與玉山壯麗百岳。', en: 'Taiwan’s only landlocked county, home to Sun Moon Lake and towering alpine peaks.' },
+        attractions: [
+          { name: { zh: '玉山國家公園（塔塔加）', en: 'Yushan National Park (Tataka)' }, desc: { zh: '台灣最高峰入口，雲海、鐵杉與高山星空震撼人心。', en: 'Gateway to Taiwan’s highest peak, famed for star-filled skies.' }, mapQuery: '塔塔加遊客中心' },
+          { name: { zh: '溪頭自然教育園區', en: 'Xitou Nature Education Area' }, desc: { zh: '孟宗竹林、大學池與空中走廊，是避暑森呼吸首選。', en: 'Cool bamboo forests and elevated treetop walkways.' }, mapQuery: '溪頭自然教育園區' },
+          { name: { zh: '奧萬大國家森林遊樂區', en: 'Aowanda Forest' }, desc: { zh: '享有「楓葉故鄉」美譽，吊橋與溪谷景色壯闊。', en: 'Celebrated autumn maple sanctuary with scenic suspension bridges.' }, mapQuery: '奧萬大國家森林遊樂區' },
+          { name: { zh: '合歡山國家森林遊樂區', en: 'Hehuanshan Forest' }, desc: { zh: '台灣最容易親近的百岳群峰，四季日出雲海皆迷人。', en: 'Accessible high-alpine peaks renowned for sunrises and cloud seas.' }, mapQuery: '合歡山國家森林遊樂區' },
+          { name: { zh: '草鞋墩人文觀光夜市', en: 'Caotun Night Market' }, desc: { zh: '南投規模最大的特色夜市，結合懷舊氛圍與在地美食。', en: 'Nantou’s largest night market with vibrant local stalls.' }, mapQuery: '草鞋墩人文觀光夜市' },
+        ],
+        foods: [
+          { name: { zh: '炎術天然飲品', en: 'Yan Shu Natural Drinks' }, desc: { zh: '埔里起家的天然養生飲品，冬瓜鮮奶與百龍鮮果必喝。', en: 'Puli favorite serving fresh fruit and winter-melon milk drinks.' }, mapQuery: '炎術 埔里' },
+          { name: { zh: '埔里胡國雄古早麵', en: 'Hu Kuo Hsiung Noodles' }, desc: { zh: '在地傳承數十年的古早味切仔麵與黑白切。', en: 'Classic Taiwanese noodle shop beloved in Puli.' }, mapQuery: '胡國雄古早麵' },
+          { name: { zh: '18度C巧克力工房', en: 'Feeling 18 Chocolate' }, desc: { zh: '埔里人氣甜點地標，生巧克力與義式冰淇淋必嚐。', en: 'Renowned Puli chocolatier famed for ganache and gelato.' }, mapQuery: '18度C巧克力工房' },
+        ],
+      },
+      {
+        id: 'yunlin',
+        region: 'central',
+        name: { zh: '雲林縣', en: 'Yunlin County' },
+        aliases: [],
+        intro: { zh: '農業與宗教文化重鎮，北港朝天宮香火鼎盛，充滿純樸人情味。', en: 'Agricultural heartland anchored by historic Beigang Chaotian Temple.' },
+        attractions: [
+          { name: { zh: '北港朝天宮', en: 'Beigang Chaotian Temple' }, desc: { zh: '全台媽祖信仰重鎮，建築雕工細緻、廟口街區熱鬧。', en: 'Magnificent Mazu temple with ornate carvings and lively alleys.' }, mapQuery: '北港朝天宮' },
+          { name: { zh: '虎尾鐵橋・雲林故事館', en: 'Huwei Iron Bridge & Story House' }, desc: { zh: '百年糖業鐵橋與優雅木造官舍，訴說雲林歷史。', en: 'Historic sugar-rail bridge and restored wooden story house.' }, mapQuery: '虎尾鐵橋' },
+          { name: { zh: '斗六人文公園夜市', en: 'Douliu Night Market' }, desc: { zh: '雲林規模最大的夜市，週二六傍晚湧現滿滿人潮。', en: 'Yunlin’s largest bustling night market.' }, mapQuery: '斗六人文公園夜市' },
+        ],
+        foods: [
+          { name: { zh: '阿國獅魷魚嘴羹', en: 'Ah Guo Shi Squid Mouth Soup' }, desc: { zh: '斗六傳承一甲子的特色小吃，滷製魷魚嘴口感獨特。', en: 'Douliu specialty known for tender braised squid mouth soup.' }, mapQuery: '阿國獅魷魚嘴羹' },
+          { name: { zh: '老受鴨肉飯', en: 'Lao Shou Duck Rice' }, desc: { zh: '北港廟口必吃，油潤鴨肉飯搭配清甜下水湯。', en: 'Savory duck rice near Beigang’s iconic temple.' }, mapQuery: '老受鴨肉飯' },
+          { name: { zh: '北港圓仔湯', en: 'Beigang Tangyuan' }, desc: { zh: '超過七十年歷史的手工脆圓與Q軟湯圓甜品店。', en: 'Historic dessert stall serving silky handmade rice balls.' }, mapQuery: '北港圓仔湯' },
+        ],
+      },
+      {
+        id: 'chiayi_city',
+        region: 'south',
+        name: { zh: '嘉義市', en: 'Chiayi City' },
+        aliases: [],
+        intro: { zh: '阿里山腳下的木都小城，咖啡館林立且火雞肉飯處處飄香。', en: 'Charming "Wood City" at the foot of Alishan, famed for cafes and turkey rice.' },
+        attractions: [
+          { name: { zh: '檜意森活村', en: 'Hinoki Village' }, desc: { zh: '全台最大日式木造宿舍群，散步選物與品茶好去處。', en: 'Taiwan’s largest restored Japanese cypress dormitory village.' }, mapQuery: '檜意森活村' },
+          { name: { zh: '文化路夜市', en: 'Wenhua Road Night Market' }, desc: { zh: '嘉義不夜城美食大道，砂鍋魚頭與火雞肉飯必吃。', en: 'Chiayi’s bustling food strip open late into the night.' }, mapQuery: '文化路夜市' },
+        ],
+        foods: [
+          { name: { zh: '林聰明沙鍋魚頭', en: 'Smart Fish Head Stew' }, desc: { zh: '文化路夜市排隊傳奇，濃郁沙茶湯頭配酥炸魚頭。', en: 'Legendary rich satay fish-head stew in Wenhua Road Night Market.' }, mapQuery: '林聰明沙鍋魚頭' },
+          { name: { zh: '御香屋', en: 'Yu Xiang Wu' }, desc: { zh: '排隊也要喝到的葡萄柚綠茶，果肉滿滿超清爽。', en: 'Cult-favorite drink stand famed for fresh grapefruit green tea.' }, mapQuery: '源興御香屋' },
+          { name: { zh: '品安豆漿豆花', en: 'Pin An Soy Milk Tofu Pudding' }, desc: { zh: '文化路旁的高人氣古早味豆花，搭配香醇豆漿湯底。', en: 'Silky traditional tofu pudding bathed in rich soy milk.' }, mapQuery: '品安豆漿豆花' },
+        ],
+      },
+      {
+        id: 'chiayi_county',
+        region: 'south',
+        name: { zh: '嘉義縣', en: 'Chiayi County' },
+        aliases: [],
+        intro: { zh: '從海線東石鮮蚵一路攀升至阿里山日出雲海與百年森鐵。', en: 'Spanning coastal oyster flats to the iconic sunrise peaks of Alishan.' },
+        attractions: [
+          { name: { zh: '阿里山國家森林遊樂區', en: 'Alishan Forest' }, desc: { zh: '日出、雲海、晚霞、森林與百年鐵道「五奇」聞名世界。', en: 'World-renowned for sunrise, sea of clouds, and heritage rail.' }, mapQuery: '阿里山國家森林遊樂區' },
+          { name: { zh: '故宮南院', en: 'Southern Branch of NPM' }, desc: { zh: '現代感十足的建築與至美橋倒影，展藏亞洲藝術精品。', en: 'Striking contemporary museum showcasing Asian art and heritage.' }, mapQuery: '國立故宮博物院南部院區' },
+          { name: { zh: '朴子夜市', en: 'Puzi Night Market' }, desc: { zh: '嘉義縣週六最具規模的夜市，是在地人的歡樂聚點。', en: 'Lively Saturday night market serving classic southern snacks.' }, mapQuery: '朴子夜市' },
+        ],
+        foods: [
+          { name: { zh: '奮起湖便當', en: 'Fenqihu Railway Bento' }, desc: { zh: '懷舊鐵道山城必嚐，古早味排骨與雞腿雙拼超滿足。', en: 'Nostalgic railway lunchbox served in the misty town of Fenqihu.' }, mapQuery: '奮起湖大飯店便當' },
+          { name: { zh: '愛玉伯ㄟ厝', en: 'Aiyu Bo Café' }, desc: { zh: '奮起湖手洗野生愛玉，滑嫩清爽搭配山城風景。', en: 'Hand-washed wild aiyu jelly with peaceful mountain views.' }, mapQuery: '愛玉伯ㄟ厝' },
+        ],
+      },
+      {
+        id: 'tainan',
+        region: 'south',
+        name: { zh: '臺南市', en: 'Tainan City' },
+        aliases: ['台南市'],
+        intro: { zh: '文化古都與台灣美食之都，巷弄間盡是老宅、廟宇與溫潤人情。', en: 'Taiwan’s historic cultural capital famed for old alleys and culinary heritage.' },
+        attractions: [
+          { name: { zh: '台江國家公園（四草綠色隧道）', en: 'Taijiang NP (Sicao Green Tunnel)' }, desc: { zh: '紅樹林交織的水上綠色隧道，乘竹筏探索濕地生態。', en: 'Boat ride beneath a lush mangrove canopy in Taijiang.' }, mapQuery: '四草綠色隧道' },
+          { name: { zh: '臺灣文學館', en: 'National Museum of Taiwan Literature' }, desc: { zh: '百年優雅古蹟建築，靜心感受島嶼文學與歷史厚度。', en: 'Stately heritage hall celebrating Taiwanese literature.' }, mapQuery: '國立臺灣文學館' },
+          { name: { zh: '林百貨', en: 'Hayashi Department Store' }, desc: { zh: '1932年開幕的古蹟百貨，頂樓神社與指針電梯必訪。', en: 'Restored 1932 department store with a rooftop shrine.' }, mapQuery: '林百貨' },
+          { name: { zh: '臺南司法博物館', en: 'Tainan Judicial Museum' }, desc: { zh: '華麗巴洛克圓頂與歷史法庭，展現細膩建築工藝。', en: 'Ornate Baroque former courthouse open for public exploration.' }, mapQuery: '臺南司法博物館' },
+          { name: { zh: '神農街', en: 'Shennong Street' }, desc: { zh: '保存完好的清代老街，夜晚燈籠點亮充滿文創氣息。', en: 'Lantern-lit historic alley lined with artisan shops and bars.' }, mapQuery: '神農街' },
+          { name: { zh: '藍晒圖文創園區', en: 'Blueprint Culture & Creative Park' }, desc: { zh: '立體藍晒圖裝置與老屋文創聚落，台南夜晚散步好去處。', en: 'Creative hub famed for its 3D blueprint installation and artisan shops.' }, mapQuery: '藍晒圖文創園區' },
+          { name: { zh: '赤崁樓', en: 'Chihkan Tower' }, desc: { zh: '見證荷蘭與明清歷史的台南一級古蹟，紅瓦飛簷與庭園極具韻味。', en: 'Historic fortress dating back to the 17th century with serene gardens.' }, mapQuery: '赤崁樓' },
+          { name: { zh: '漁光島', en: 'Yuguang Island' }, desc: { zh: '木麻黃森林步道與月牙灣沙灘交織的安平秘境，夕陽絕美。', en: 'Tranquil island beach framed by coastal woods and golden sunsets.' }, mapQuery: '漁光島' },
+          { name: { zh: '安平定情碼頭德陽艦園區', en: 'Deyang Destroyer Museum' }, desc: { zh: '全台唯一的軍艦博物館，登艦眺望安平港海景與軍艦甲板。', en: 'Taiwan’s only naval destroyer museum docked at Anping Harbor.' }, mapQuery: '德陽艦園區' },
+          { name: { zh: '花園夜市', en: 'Garden Night Market' }, desc: { zh: '台南最具規模的傳奇夜市，每逢週四六日熱鬧非凡。', en: 'Tainan’s massive flagship night market.' }, mapQuery: '花園夜市' },
+          { name: { zh: '大東夜市', en: 'Dadong Night Market' }, desc: { zh: '台南「大大武花大武花」經典夜市之一，週一二五熱鬧開市。', en: 'Classic Tainan night market brimming with local street food.' }, mapQuery: '大東夜市' },
+          { name: { zh: '大東東夜市', en: 'Dadongdong Night Market' }, desc: { zh: '緊鄰大東夜市的熱門新據點，攤位選擇豐富且交通便利。', en: 'Lively night market adjacent to Dadong with diverse food stalls.' }, mapQuery: '大東東夜市' },
+          { name: { zh: '武聖夜市', en: 'Wusheng Night Market' }, desc: { zh: '台南歷史最悠久的夜市之一，週三五六充滿濃厚在地人情味。', en: 'One of Tainan’s oldest night markets loved by locals.' }, mapQuery: '武聖夜市' },
+          { name: { zh: '小北成功夜市', en: 'Xiaobei Chenggong Night Market' }, desc: { zh: '北區人氣夜市，週二五在地人覓食首選，平價又美味。', en: 'Popular neighborhood night market open Tuesdays and Fridays.' }, mapQuery: '小北成功夜市' },
+          { name: { zh: '新永華夜市', en: 'New Yonghua Night Market' }, desc: { zh: '安平區週四日開放的特色夜市，美食與遊戲攤位齊全。', en: 'Anping night market open Thursdays and Sundays with great snacks.' }, mapQuery: '新永華夜市' },
+        ],
+        foods: [
+          { name: { zh: '文章牛肉湯', en: 'Winchang Beef Soup' }, desc: { zh: '當日溫體牛肉淋上滾燙清甜高湯，台南最經典滋味。', en: 'Fresh warm-slaughtered beef bathed in sweet simmering broth.' }, mapQuery: '文章牛肉湯' },
+          { name: { zh: '阿堂鹹粥', en: 'Ah Tang Savory Congee' }, desc: { zh: '虱目魚肚與土魠魚滿載的古早味鹹粥，早餐首選。', en: 'Hearty savory congee brimming with milkfish and mackerel.' }, mapQuery: '阿堂鹹粥' },
+          { name: { zh: '雙全紅茶', en: 'Shuang Quan Black Tea' }, desc: { zh: '隱身巷弄逾七十年的手搖紅茶老店，茶香醇厚回甘。', en: 'Historic alley shop serving classic hand-shaken black tea.' }, mapQuery: '雙全紅茶' },
+          { name: { zh: '安平同記豆花', en: 'Tongji Anping Tofu Pudding' }, desc: { zh: '台南代表性滑嫩傳統豆花，搭配香甜糖水與粉圓。', en: 'Iconic smooth Tainan tofu pudding topped with small boba.' }, mapQuery: '同記安平豆花' },
+          { name: { zh: '依蕾特布丁（安平）', en: 'Elate Pudding' }, desc: { zh: '台南安平人氣伴手禮，鮮奶布丁綿密滑順、奶香濃郁。', en: 'Beloved Anping souvenir shop known for silky fresh milk puddings.' }, mapQuery: '依蕾特布丁' },
+        ],
+      },
+      {
+        id: 'kaohsiung',
+        region: 'south',
+        name: { zh: '高雄市', en: 'Kaohsiung City' },
+        aliases: [],
+        intro: { zh: '熱情陽光與港灣微風交織的海港都會，藝術與美食並存。', en: 'Sunny harbor metropolis blending waterfront art, light rail, and vibrant markets.' },
+        attractions: [
+          { name: { zh: '壽山國家自然公園', en: 'Shoushan National Nature Park' }, desc: { zh: '緊鄰市區的珊瑚礁森林步道，登高眺望高雄港灣。', en: 'Lush coastal hill trails offering sweeping harbor views.' }, mapQuery: '壽山國家自然公園' },
+          { name: { zh: '駁二藝術特區', en: 'Pier-2 Art Center' }, desc: { zh: '港邊舊倉庫群化身文創藝術基地，適合搭輕軌漫遊。', en: 'Converted harbor warehouses bursting with art and design.' }, mapQuery: '駁二藝術特區' },
+          { name: { zh: '誠品生活駁二店', en: 'eslite spectrum Pier-2' }, desc: { zh: '進駐港邊歷史倉庫的特色書店，結合海港風情與文創選物。', en: 'Charming harborfront bookstore housed inside a restored Pier-2 warehouse.' }, mapQuery: '誠品生活駁二店' },
+          { name: { zh: '高雄流行音樂中心（海音館）', en: 'Kaohsiung Music Center' }, desc: { zh: '以海洋波浪為意象的港灣新地標，夜晚點燈美不勝收。', en: 'Wave-inspired waterfront landmark glowing along Love River Bay.' }, mapQuery: '高雄流行音樂中心 海音館' },
+          { name: { zh: '高雄港旅運中心', en: 'Kaohsiung Port Cruise Terminal' }, desc: { zh: '流線型白色建築宛如大型鯨魚，頂樓觀景台俯瞰無敵港景。', en: 'Sleek whale-shaped cruise terminal with a panoramic sea-view deck.' }, mapQuery: '高雄港旅運中心' },
+          { name: { zh: '蓮池潭', en: 'Lotus Pond' }, desc: { zh: '左營最具代表性的風景區，龍虎塔與湖畔寺廟展現傳統美學。', en: 'Scenic lake famed for the colorful Dragon and Tiger Pagodas.' }, mapQuery: '蓮池潭' },
+          { name: { zh: '六合夜市', en: 'Liuhe Night Market' }, desc: { zh: '高雄歷史悠久的觀光夜市，木瓜牛奶與海鮮粥遠近馳名。', en: 'Historic night market renowned for papaya milk and seafood congee.' }, mapQuery: '六合夜市' },
+          { name: { zh: '瑞豐夜市', en: 'Ruifeng Night Market' }, desc: { zh: '高雄超人氣在地夜市，美食攤位密集且選擇極多。', en: 'Kaohsiung’s bustling favorite packed with local eats.' }, mapQuery: '瑞豐夜市' },
+          { name: { zh: 'SKB 文明鋼筆旗艦店', en: 'SKB Fountain Pen Flagship' }, desc: { zh: '台灣老字號鋼筆與文具品牌，旗艦店可試寫鋼筆並體驗墨水文化。', en: 'Iconic Taiwanese pen maker offering fountain pen testing and ink bars.' }, mapQuery: 'SKB 文明鋼筆 高雄' },
+        ],
+        foods: [
+          { name: { zh: '鴨肉珍', en: 'Duck Zhen' }, desc: { zh: '鹽埕老字號人氣名店，煙燻鴨肉飯與下水湯必點。', en: 'Beloved Yancheng eatery famed for smoky duck rice.' }, mapQuery: '鴨肉珍' },
+          { name: { zh: '樺達奶茶', en: 'Huada Milk Tea' }, desc: { zh: '高雄鹽埕發跡的老牌奶茶，茶奶比例恰到好處。', en: 'Historic Kaohsiung shop blending black and Pu’er milk tea.' }, mapQuery: '樺達奶茶 鹽埕' },
+          { name: { zh: '渡船頭海之冰', en: 'Harbor Bowl Ice' }, desc: { zh: '西子灣鼓山輪渡站旁的超人氣水果大碗冰。', en: 'Famous giant-bowl tropical fruit shaved ice near the ferry pier.' }, mapQuery: '渡船頭海之冰' },
+          { name: { zh: '不二緻果（高雄不二家）', en: 'Kaohsiung Buer Bakery' }, desc: { zh: '高雄老字號伴手禮，招牌「真芋頭」蛋糕用料紮實深受歡迎。', en: 'Heritage Kaohsiung bakery prized for its rich taro layer cake.' }, mapQuery: '不二緻果 高雄' },
+        ],
+      },
+      {
+        id: 'pingtung',
+        region: 'south',
+        name: { zh: '屏東縣', en: 'Pingtung County' },
+        aliases: [],
+        intro: { zh: '國境之南，擁有蔚藍珊瑚礁海岸、墾丁國家公園與濃厚南島風情。', en: 'Taiwan’s sunny southern tip famed for tropical beaches and lush parks.' },
+        attractions: [
+          { name: { zh: '墾丁國家公園', en: 'Kenting National Park' }, desc: { zh: '白沙灣、鵝鑾鼻燈塔與熱帶海岸林交織的渡假天堂。', en: 'Tropical beaches, coral cliffs, and Taiwan’s southern lighthouse.' }, mapQuery: '墾丁國家公園' },
+          { name: { zh: '雙流國家森林遊樂區', en: 'Shuangliu Forest' }, desc: { zh: '南迴沿線的翠綠溪谷與雙流瀑布，清幽宜人。', en: 'Peaceful riverside forest leading to a dramatic waterfall.' }, mapQuery: '雙流國家森林遊樂區' },
+          { name: { zh: '國立海洋生物博物館（海生館）', en: 'National Museum of Marine Biology & Aquarium' }, desc: { zh: '台灣規模最大的水族館，以壯觀海底隧道與可愛白鯨聞名。', en: 'Taiwan’s largest aquarium renowned for its underwater tunnel and marine life.' }, mapQuery: '國立海洋生物博物館' },
+          { name: { zh: '阿嘉的家（海角七號拍攝屋）', en: 'Aga’s House (Cape No. 7)' }, desc: { zh: '恆春鎮上的經典電影《海角七號》拍攝場景，充滿懷舊氛圍。', en: 'Iconic filming location of the classic Taiwanese movie Cape No. 7.' }, mapQuery: '阿嘉的家 恆春' },
+          { name: { zh: '白沙灣海灘', en: 'Baisha Beach' }, desc: { zh: '由細緻潔白貝殼砂組成的夢幻海灘，海水清澈湛藍，夕陽極美。', en: 'Dreamy shell-sand beach with crystal-clear turquoise waters.' }, mapQuery: '墾丁白沙灣' },
+          { name: { zh: '後壁湖漁港', en: 'Houbihu Fishing Harbor' }, desc: { zh: '墾丁最大漁港，是品嚐平價新鮮生魚片與體驗水上活動的熱門據點。', en: 'Bustling fishing harbor famed for affordable fresh sashimi and water sports.' }, mapQuery: '後壁湖漁港' },
+          { name: { zh: '旭海草原・旭海溫泉', en: 'Xuhai Grassland & Hot Springs' }, desc: { zh: '牡丹鄉面向太平洋的遼闊翠綠草原，鄰近泉質溫潤的旭海溫泉。', en: 'Sweeping Pacific-facing grasslands paired with serene natural hot springs.' }, mapQuery: '旭海草原' },
+          { name: { zh: '龍磐公園', en: 'Longpan Park' }, desc: { zh: '壯闊的珊瑚礁石灰岩崩崖地形，是看日出、海景與無光害觀星聖地。', en: 'Dramatic coastal limestone cliffs ideal for sunrises and stargazing.' }, mapQuery: '龍磐公園' },
+          { name: { zh: '鵝鑾鼻燈塔', en: 'Eluanbi Lighthouse' }, desc: { zh: '台灣最南端的歷史白色燈塔，被譽為「東亞之光」，海天一色。', en: 'Historic white lighthouse at Taiwan’s southernmost point.' }, mapQuery: '鵝鑾鼻燈塔' },
+          { name: { zh: '墾丁大街夜市', en: 'Kenting Night Market' }, desc: { zh: '南台灣最具度假氛圍的海濱夜市，越夜越熱鬧。', en: 'Lively beachside night strip bursting with tropical vibes.' }, mapQuery: '墾丁大街' },
+        ],
+        foods: [
+          { name: { zh: '熊家萬巒豬腳', en: 'Bear Family Wanluan Pork Knuckle' }, desc: { zh: '皮Q肉嫩、滷香入味的招牌豬腳，沾上特製蒜蓉醬汁令人回味。', en: 'Signature braised pork knuckle served with garlicky dipping sauce.' }, mapQuery: '熊家萬巒豬腳' },
+          { name: { zh: '正老牌潮州冷熱冰', en: 'Chaozhou Hot & Cold Ice' }, desc: { zh: '溫熱湯圓芋頭遇上沁涼刨冰，口感層次豐富。', en: 'Iconic shaved ice poured over warm sweet rice balls and taro.' }, mapQuery: '正老牌潮州冷熱冰' },
+        ],
+      },
+      {
+        id: 'yilan',
+        region: 'east',
+        name: { zh: '宜蘭縣', en: 'Yilan County' },
+        aliases: [],
+        intro: { zh: '穿越雪隧即達的蘭陽平原，溫泉、翠綠稻田與太平山雲海相伴。', en: 'Lush coastal plain framed by hot springs, rice paddies, and alpine forests.' },
+        attractions: [
+          { name: { zh: '太平山國家森林遊樂區', en: 'Taipingshan Forest' }, desc: { zh: '蹦蹦車、見晴懷古步道與翠峰湖，四季如畫。', en: 'Historic forest railway, moss-draped trails, and alpine lake.' }, mapQuery: '太平山國家森林遊樂區' },
+          { name: { zh: '羅東夜市', en: 'Luodong Night Market' }, desc: { zh: '三星蔥餅、羊肉湯與包心粉圓齊聚的宜蘭人氣夜市。', en: 'Yilan’s most famous night market for scallion pancakes and soup.' }, mapQuery: '羅東夜市' },
+          { name: { zh: '外澳沙灘', en: 'Waiao Beach' }, desc: { zh: '遠眺龜山島的熱門黑沙灘，是衝浪、看日出與漫步海濱的好去處。', en: 'Popular black-sand surfing beach overlooking Guishan Island.' }, mapQuery: '外澳沙灘' },
+          { name: { zh: '蘭陽博物館', en: 'Lanyang Museum' }, desc: { zh: '以單面山為靈感的建築地標，倒映烏石港濕地，介紹宜蘭人文自然。', en: 'Architectural landmark inspired by coastal cliffs showcasing Yilan heritage.' }, mapQuery: '蘭陽博物館' },
+        ],
+        foods: [
+          { name: { zh: '北門綠豆沙牛乳大王', en: 'Beimen Mung Bean Milk' }, desc: { zh: '口感綿密香濃的綠豆沙牛奶，宜蘭市必排飲品。', en: 'Famous velvety mung bean milk smoothie in Yilan City.' }, mapQuery: '北門綠豆沙牛乳大王' },
+          { name: { zh: '阿灶伯當歸羊肉湯', en: 'Ah Zao Bo Lamb Soup' }, desc: { zh: '羅東夜市排隊王，溫潤當歸湯頭暖心又暖胃。', en: 'Beloved herbal lamb soup stall at Luodong Night Market.' }, mapQuery: '阿灶伯當歸羊肉湯' },
+          { name: { zh: '魏姐包心粉圓', en: 'Wei Jie Heart-Filled Boba' }, desc: { zh: '羅東發跡的經典甜點，溫熱紅豆粉圓遇上清涼冰品。', en: 'Signature Yilan dessert pairing warm stuffed boba with shaved ice.' }, mapQuery: '魏姐包心粉圓' },
+        ],
+      },
+      {
+        id: 'hualien',
+        region: 'east',
+        name: { zh: '花蓮縣', en: 'Hualien County' },
+        aliases: [],
+        intro: { zh: '依山傍海的壯麗東部大縣，大理石峽谷與太平洋蔚藍交相輝映。', en: 'Dramatic east-coast paradise framed by marble gorges and the Pacific.' },
+        attractions: [
+          { name: { zh: '太魯閣國家公園', en: 'Taroko National Park' }, desc: { zh: '鬼斧神工的立霧溪大理石峽谷，台灣最壯麗的自然奇景。', en: 'World-famous marble canyons carved by the Liwu River.' }, mapQuery: '太魯閣國家公園' },
+          { name: { zh: '富源國家森林遊樂區', en: 'Fuyuan Forest' }, desc: { zh: '享有「蝴蝶谷」美名，結合樟樹林步道與溫泉資源。', en: 'Serene butterfly valley with camphor trails and hot springs.' }, mapQuery: '富源國家森林遊樂區' },
+          { name: { zh: '太平洋公園', en: 'Pacific Park' }, desc: { zh: '緊鄰花蓮市區的遼闊海濱公園，騎車吹海風與看日出絕佳。', en: 'Spacious oceanfront park ideal for coastal cycling and sunrises.' }, mapQuery: '花蓮太平洋公園' },
+          { name: { zh: '花蓮觀光糖廠', en: 'Hualien Tourism Sugar Factory' }, desc: { zh: '光復鄉歷史悠久的製糖廠，必吃招牌冰品並漫步日式木屋群。', en: 'Historic sugar factory famed for retro ice cream and wooden villas.' }, mapQuery: '花蓮觀光糖廠' },
+          { name: { zh: '遠雄海洋公園', en: 'Farglory Ocean Park' }, desc: { zh: '依山面海的太平洋海洋主題樂園，結合水族館與海景遊樂設施。', en: 'Oceanfront theme park overlooking the Pacific with marine exhibits.' }, mapQuery: '遠雄海洋公園' },
+          { name: { zh: '六十石山', en: 'Liushishi Mountain' }, desc: { zh: '富里鄉知名的金針花海聖地，夏末初秋滿山金黃，亦可遠眺花東縱谷。', en: 'Scenic highland famed for golden daylily fields overlooking the East Rift Valley.' }, mapQuery: '花蓮六十石山' },
+          { name: { zh: '東大門夜市', en: 'Dongdamen Night Market' }, desc: { zh: '寬敞規劃完善的大型夜市，集結原住民風味與福町小吃。', en: 'Spacious waterfront night market featuring indigenous cuisine.' }, mapQuery: '東大門夜市' },
+        ],
+        foods: [
+          { name: { zh: '廟口紅茶', en: 'Miaokou Black Tea' }, desc: { zh: '24小時鋼管紅茶老店，必搭古早味小西點與蛋餅。', en: 'Classic 24-hour steel-pipe black tea shop with retro pastries.' }, mapQuery: '花蓮廟口紅茶' },
+          { name: { zh: '公正包子', en: 'Gongzheng Steamed Buns' }, desc: { zh: '皮厚實微甜、內餡多汁的花蓮排隊國民美食。', en: 'Fluffy, juicy steamed pork buns beloved by locals.' }, mapQuery: '公正包子' },
+          { name: { zh: '曾記麻糬', en: 'Tseng Chi Mochi' }, desc: { zh: '花蓮最具代表性的手工麻糬，花生與芝麻口味香氣十足。', en: 'Famous Hualien handmade mochi filled with peanut or sesame.' }, mapQuery: '曾記麻糬' },
+          { name: { zh: '洄瀾薯道（花蓮薯）', en: 'Hualien Sweet Potato Shop' }, desc: { zh: '花蓮經典伴手禮，採用在地黃金番薯製作，綿密香甜。', en: 'Classic Hualien souvenir bakery specializing in local sweet potato cakes.' }, mapQuery: '洄瀾薯道' },
+        ],
+      },
+      {
+        id: 'taitung',
+        region: 'east',
+        name: { zh: '臺東縣', en: 'Taitung County' },
+        aliases: ['台東縣'],
+        intro: { zh: '步調最悠緩的東台灣，擁有純淨稻浪、熱氣球與療癒藍海。', en: 'Unplugged east-coast sanctuary of rice fields, ocean breezes, and slow living.' },
+        attractions: [
+          { name: { zh: '知本國家森林遊樂區', en: 'Zhiben Forest' }, desc: { zh: '熱帶季風林與豐富鳥類生態，適合與知本溫泉同遊。', en: 'Lush tropical forest trails right next to Zhiben hot springs.' }, mapQuery: '知本國家森林遊樂區' },
+          { name: { zh: '伯朗大道・池上稻浪', en: 'Brown Boulevard & Chishang' }, desc: { zh: '無電線桿的筆直鄉間小路，四季呈現翠綠與金黃稻浪。', en: 'Iconic pole-free country road framed by golden rice paddies.' }, mapQuery: '池上伯朗大道' },
+          { name: { zh: '臺東海濱公園', en: 'Taitung Seashore Park' }, desc: { zh: '面向太平洋的寬闊海岸公園，國際地標向陽樹是必訪風景。', en: 'Expansive Pacific waterfront park anchored by the landmark woven pavilion.' }, mapQuery: '臺東海濱公園' },
+          { name: { zh: '綠島朝日溫泉（海洋溫泉）', en: 'Green Island Zhaori Hot Springs' }, desc: { zh: '世界罕見的海底溫泉，可一邊泡湯一邊欣賞太平洋日出與星空。', en: 'Rare seaside saltwater hot springs overlooking Pacific sunrises and stars.' }, mapQuery: '綠島朝日溫泉' },
+          { name: { zh: '臺東觀光夜市', en: 'Taitung Night Market' }, desc: { zh: '正氣路上的在地夜市，充滿溫暖人情味與特色小吃。', en: 'Warm, lively street market along Zhengqi Road.' }, mapQuery: '臺東觀光夜市' },
+        ],
+        foods: [
+          { name: { zh: '叮哥茶飲', en: 'Ding Go Tea' }, desc: { zh: '花東旅遊必喝的在地茶飲，推薦洛神花茶與鹿野紅烏龍。', en: 'East-coast signature tea shop featuring Taitung roselle.' }, mapQuery: '叮哥茶飲 台東' },
+          { name: { zh: '藍蜻蜓速食專賣店', en: 'Blue Dragonfly Fried Chicken' }, desc: { zh: '台東在地人從小吃到大的懷舊炸雞漢堡名店。', en: 'Beloved local fried chicken icon in Taitung City.' }, mapQuery: '藍蜻蜓速食專賣店' },
+          { name: { zh: '阿鋐炸雞', en: 'Ah Hong Fried Chicken' }, desc: { zh: '台東在地超人氣炸雞店，現炸金黃酥脆、肉質多汁且價格親民。', en: 'Popular local Taitung spot known for crispy, juicy fried chicken.' }, mapQuery: '阿鋐炸雞 台東' },
+          { name: { zh: '人×人貝果', en: 'Ren x Ren Bagel' }, desc: { zh: '台東市區超人氣手作貝果與吐司小店，口感Q彈且充滿溫馨文青氣息。', en: 'Beloved neighborhood bakery famed for chewy handmade bagels and cozy vibes.' }, mapQuery: '人x人 台東' },
+          { name: { zh: '癮山茶道', en: 'Yin Shan Tea' }, desc: { zh: '結合台東山海意象與質感茶飲的特色店，品嚐溫潤回甘的好茶。', en: 'Stylish Taitung tea shop serving refined, aromatic local brews.' }, mapQuery: '癮山茶道 台東' },
+          { name: { zh: '寶桑豆花', en: 'Bao Sang Tofu Pudding' }, desc: { zh: '台東市隱藏版古早味豆花，口感滑順細緻、沁涼消暑。', en: 'Cozy neighborhood shop serving silky traditional tofu pudding.' }, mapQuery: '寶桑豆花' },
+          { name: { zh: '陳記麻糬', en: 'Chen Chi Mochi' }, desc: { zh: '台東排隊伴手禮，外皮軟Q、內餡豐富，旗魚鬆口味最具特色。', en: 'Beloved Taitung souvenir shop famous for fresh handmade mochi.' }, mapQuery: '陳記麻糬 台東' },
+        ],
+      },
+      {
+        id: 'penghu',
+        region: 'islands',
+        name: { zh: '澎湖縣', en: 'Penghu County' },
+        aliases: [],
+        intro: { zh: '台灣海峽上的珍珠群島，柱狀玄武岩、白沙與鮮甜海味迷人。', en: 'Sun-drenched archipelago of basalt cliffs, turquoise bays, and fresh seafood.' },
+        attractions: [
+          { name: { zh: '澎湖南方四島國家公園', en: 'South Penghu Marine NP' }, desc: { zh: '藍洞玄武岩與澄澈珊瑚礁海域，保存原始島嶼生態。', en: 'Pristine coral seas and dramatic basalt sea caves.' }, mapQuery: '澎湖南方四島國家公園' },
+          { name: { zh: '跨海大橋・通樑古榕', en: 'Penghu Great Bridge & Banyan' }, desc: { zh: '連結白沙與西嶼的經典地標，旁有數百年壯觀古榕樹。', en: 'Iconic cross-sea bridge next to a sprawling ancient banyan.' }, mapQuery: '澎湖跨海大橋' },
+        ],
+        foods: [
+          { name: { zh: '玉冠嫩仙草', en: 'Yu Guan Grass Jelly' }, desc: { zh: '澎湖夏日消暑必吃，仙草冰沙綿密滑順不膩口。', en: 'Refreshing shaved grass jelly dessert loved by visitors.' }, mapQuery: '玉冠嫩仙草' },
+          { name: { zh: '小管麵線', en: 'Neritic Squid Vermicelli' }, desc: { zh: '新鮮現撈澎湖小管搭配清甜湯頭與滑順麵線。', en: 'Freshly caught squid in light savory noodle soup.' }, mapQuery: '小萍的店 小管麵線' },
+        ],
+      },
+      {
+        id: 'kinmen',
+        region: 'islands',
+        name: { zh: '金門縣', en: 'Kinmen County' },
+        aliases: [],
+        intro: { zh: '閩南古厝、戰地坑道與高粱酒香交織的歷史離島。', en: 'Historic island of Minnan courtyards, wartime tunnels, and sorghum spirits.' },
+        attractions: [
+          { name: { zh: '金門國家公園', en: 'Kinmen National Park' }, desc: { zh: '保存完整的閩南聚落、戰地史蹟與豐富候鳥濕地。', en: 'Preserved traditional villages, war relics, and bird habitats.' }, mapQuery: '金門國家公園' },
+          { name: { zh: '翟山坑道', en: 'Zhaishan Tunnel' }, desc: { zh: '花崗岩開鑿而成的壯觀水道坑道，水面倒影極具震撼力。', en: 'Awe-inspiring underground waterway carved into granite.' }, mapQuery: '翟山坑道' },
+        ],
+        foods: [
+          { name: { zh: '永春廣東粥', en: 'Yongchun Congee' }, desc: { zh: '熬煮到幾乎不見米粒的無米粥，搭配油條是絕配。', en: 'Silky slow-simmered congee best paired with crispy fried dough.' }, mapQuery: '金門永春廣東粥' },
+          { name: { zh: '金門牛肉麵', en: 'Kinmen Beef Noodles' }, desc: { zh: '酒糟飼養的在地黃牛肉，肉質鮮嫩香氣迷人。', en: 'Tender local beef raised on sorghum grain mash.' }, mapQuery: '良金牧場' },
+        ],
+      },
+      {
+        id: 'lienchiang',
+        region: 'islands',
+        name: { zh: '連江縣', en: 'Lienchiang County (Matsu)' },
+        aliases: ['連江縣(馬祖)', '馬祖'],
+        intro: { zh: '馬祖四鄉五島，以芹壁石屋聚落、戰地風情與春夏藍眼淚聞名。', en: 'Matsu archipelago famed for stone villages and glowing "Blue Tears."' },
+        attractions: [
+          { name: { zh: '北竿芹壁聚落', en: 'Qinbi Village (Beigan)' }, desc: { zh: '依山面海的閩東花崗岩老屋聚落，宛如海上石城。', en: 'Picturesque granite village perched above tranquil seas.' }, mapQuery: '芹壁聚落' },
+          { name: { zh: '南竿北海坑道', en: 'Beihai Tunnel (Nangan)' }, desc: { zh: '鬼斧神工的花崗岩坑道，春夏可搭乘搖櫓賞藍眼淚。', en: 'Vast sea tunnel offering boat rides to view bioluminescence.' }, mapQuery: '南竿北海坑道' },
+        ],
+        foods: [
+          { name: { zh: '老酒麵線', en: 'Matsu Rice Wine Noodles' }, desc: { zh: '馬祖陳年紅麴老酒入菜，溫潤酒香暖身又迷人。', en: 'Fragrant noodle soup infused with aged red-yeast rice wine.' }, mapQuery: '鏡沃小吃部' },
+          { name: { zh: '繼光餅（馬祖漢堡）', en: 'Jiguang Bing (Matsu Burger)' }, desc: { zh: '外酥內軟的芝麻圓餅，夾入蔥蛋與紅糟肉風味獨特。', en: 'Savory sesame flatbread stuffed with egg and red-yeast pork.' }, mapQuery: '超群繼光餅' },
+        ],
+      },
+    ];
+
+    // =========================================================
+    // 2.5 Taiwan Hand-Shaken Tea & Drink Brands Data
+    // =========================================================
+    const DRINK_BRANDS = [
+      {
+        name: { zh: '50嵐', en: '50 Lan' },
+        origin: { zh: '臺南', en: 'Tainan' },
+        signature: { zh: '波霸奶茶、四季春珍波椰', en: 'Boba Milk Tea, Four Seasons Spring Tea' },
+        desc: { zh: '陪伴台灣人長大的國民手搖飲代表，茶湯穩定且配料選擇經典耐喝。', en: 'Taiwan’s ubiquitous classic tea shop known for consistent quality and chewy boba.' },
+        url: 'http://50lan.com/',
+      },
+      {
+        name: { zh: '得正 OOLONG TEA PROJECT', en: 'De Zheng Oolong Tea' },
+        origin: { zh: '臺中', en: 'Taichung' },
+        signature: { zh: '春烏龍、輕烏龍、芝士奶蓋', en: 'Spring Oolong, Light Oolong, Cheese Foam' },
+        desc: { zh: '專注於烘焙程度差異的現代烏龍茶專門店，清爽回甘、風格極簡。', en: 'Minimalist oolong tea house specializing in distinct roast profiles.' },
+        url: 'https://dejeng.com/',
+      },
+      {
+        name: { zh: '烏弄 UNOCHA', en: 'UNOCHA' },
+        origin: { zh: '高雄', en: 'Kaohsiung' },
+        signature: { zh: '名間鄉冬片仔、杏仁凍冬片、桂花凍冬片', en: 'Mingjian Winter-Leaf Oolong, Almond Jelly Oolong' },
+        desc: { zh: '高雄發跡的原生茶飲品牌，嚴選台灣在地茶葉，以清爽回甘的冬片仔茶聞名。', en: 'Kaohsiung-born tea house prized for pure Taiwanese single-origin oolong and jelly toppings.' },
+        url: 'https://www.unocha.com.tw/',
+      },
+      {
+        name: { zh: 'TEA TOP 第一味', en: 'TEA TOP' },
+        origin: { zh: '臺中', en: 'Taichung' },
+        signature: { zh: '高山青、108 柚香、當代雙 Q', en: 'Alpine Green Tea, 108 Grapefruit, Double Q Milk Tea' },
+        desc: { zh: '源自南投百年茶行「長順名茶」，主打台灣高山原茶與豐富口感系調飲。', en: 'Rooted in a century-old Nantou tea house, known for crisp alpine teas and chewy toppings.' },
+        url: { zh: 'https://www.teatop.com.tw/', en: 'https://www.teatop.com.tw/en/' },
+      },
+      {
+        name: { zh: "TEA'S 原味", en: "TEA'S Original" },
+        origin: { zh: '嘉義', en: 'Chiayi' },
+        signature: { zh: '鮮翠綠茶、烏龍青茶、波霸奶茶', en: 'Fresh Green Tea, Oolong Green Tea, Boba Milk Tea' },
+        desc: { zh: '從嘉義發跡的中南部經典平價手搖飲，茶湯順口且價格親民。', en: 'Beloved southern Taiwan neighborhood tea chain serving smooth, affordable classics.' },
+        url: { zh: 'https://www.teas.com.tw/', en: 'https://www.facebook.com/TeasOriginal/?locale=us_EN' },
+      },
+      {
+        name: { zh: '日出茶太 Chatime', en: 'Chatime' },
+        origin: { zh: '新竹', en: 'Hsinchu' },
+        signature: { zh: '太極厚茶拿鐵、日出烤奶、紫薯燕麥', en: 'Taiji Tea Latte, Roasted Milk Tea' },
+        desc: { zh: '從新竹出發、版圖遍及全球的台灣手搖飲代表，珍珠奶茶深受海內外喜愛。', en: 'Hsinchu-founded global bubble tea icon celebrated for signature roasted milk teas.' },
+        url: { zh: 'https://www.chatime.com.tw/', en: 'https://chatime.com/' },
+      },
+      {
+        name: { zh: '一沐日 ANICEHOLIDAY', en: 'A Nice Holiday' },
+        origin: { zh: '臺中', en: 'Taichung' },
+        signature: { zh: '粉粿桂花檸檬、逮丸奶茶（草仔粿）', en: 'Osmanthus Lemon Jelly, Mugwort Mochi Milk Tea' },
+        desc: { zh: '將台灣傳統米食與草仔粿融入茶飲，是創意配料系手搖代表。', en: 'Celebrated for weaving traditional Taiwanese jelly and mochi into craft tea.' },
+        url: 'https://www.aniceholiday.com.tw/',
+      },
+      {
+        name: { zh: '可不可熟成紅茶', en: 'Kebuke Tea Co.' },
+        origin: { zh: '臺中', en: 'Taichung' },
+        signature: { zh: '熟成紅茶、白玉歐蕾', en: 'Aged Ceylon Black Tea, White Pearl Milk Tea' },
+        desc: { zh: '以復古茶行美學打響名號，紅茶韻味溫潤醇厚。', en: 'Vintage-styled tea house famed for aromatic aged black tea blends.' },
+        url: { zh: 'https://www.kebuke.com/', en: 'https://kebuke.com/en/' },
+      },
+      {
+        name: { zh: '迷客夏 Milksha', en: 'Milksha' },
+        origin: { zh: '臺南', en: 'Tainan' },
+        signature: { zh: '大甲芋頭鮮奶、珍珠紅茶拿鐵', en: 'Dajia Taro Milk, Amber Boba Latte' },
+        desc: { zh: '從台南牧場鮮奶發跡，招牌芋頭鮮奶與白珍珠深受喜愛。', en: 'Fresh-milk tea brand born in Tainan, famous for creamy taro milk.' },
+        url: { zh: 'https://www.milksha.com/', en: 'https://www.milksha.com/en/' },
+      },
+      {
+        name: { zh: '麻古茶坊 MACU', en: 'Macu Tea' },
+        origin: { zh: '高雄', en: 'Kaohsiung' },
+        signature: { zh: '楊枝甘露、芝芝葡萄果粒', en: 'Mango Pomelo Sago, Grape Cheese Foam' },
+        desc: { zh: '季節限定的果粒茶飲霸主，每一口都能喝到新鮮果肉。', en: 'Fruit-forward tea chain renowned for generous fresh fruit pulp drinks.' },
+        url: { zh: 'https://www.macutea.com.tw/', en: 'https://www.macutea.com.tw/en/' },
+      },
+      {
+        name: { zh: '茶湯會 TP TEA', en: 'TP TEA' },
+        origin: { zh: '臺中', en: 'Taichung' },
+        signature: { zh: '觀音拿鐵、鐵觀音珍珠奶茶', en: 'Tieguanyin Latte, Roasted Oolong Boba' },
+        desc: { zh: '春水堂旗下茶飲品牌，主打濃厚茶韻與經典鐵觀音調飲。', en: 'Backed by Chun Shui Tang, prized for bold roasted Tieguanyin teas.' },
+        url: { zh: 'https://www.tp-tea.com/', en: 'https://www.tp-tea.com/en/' },
+      },
+      {
+        name: { zh: 'SOMA 特調飲品', en: 'SOMA Tea & Mocktail' },
+        origin: { zh: '臺北', en: 'Taipei' },
+        signature: { zh: '原味茶歐蕾、精粹茶系列', en: 'Original Tea Latte, Pure Tea Series' },
+        desc: { zh: '台北質感手搖飲代表，以三種紅茶比例調和的歐蕾聞名。', en: 'Boutique Taipei drink bar known for its signature three-tea blended latte.' },
+        url: { zh: 'https://www.soma-drinks.com/', en: 'https://en.soma-drinks.com/' },
+      },
+      {
+        name: { zh: '青山 Peak Tea', en: 'Peak Tea' },
+        origin: { zh: '臺北', en: 'Taipei' },
+        signature: { zh: '冬青、桂花玄米茶、夏青', en: 'Winter Green Tea, Osmanthus Genmaicha' },
+        desc: { zh: '主打「青茶專業製作」的質感茶飲品牌，茶香清雅回甘、風格簡約。', en: 'Modern tea brand dedicated to crisp, aromatic green oolong brews.' },
+        url: {
+          zh: 'https://www.google.com/maps/search/?api=1&query=%E9%9D%92%E5%B1%B1%20%E9%9D%92%E8%8C%B6%E5%B0%88%E6%A5%AD%E8%A3%BD%E4%BD%9C',
+          en: 'https://peak-tea.com/tea-menu/',
+        },
+      },
+      {
+        name: { zh: '龜記茗品', en: 'Guiji Tea' },
+        origin: { zh: '臺北', en: 'Taipei' },
+        signature: { zh: '紅柚翡翠、蘋果紅萱', en: 'Red Grapefruit Jade Tea, Apple Oolong' },
+        desc: { zh: '融合古早味人情與果茶清爽感，紅柚翡翠是超人氣必點。', en: 'Nostalgic fruit-tea shop beloved for fresh red grapefruit green tea.' },
+        url: 'https://guiji-group.com/',
+      },
+      {
+        name: { zh: '五桐號 WooTEA', en: 'WooTEA' },
+        origin: { zh: '臺北', en: 'Taipei' },
+        signature: { zh: '杏仁凍五桐茶、綠茶凍楊桃冰茶', en: 'Almond Jelly Oolong, Starfruit Green Tea' },
+        desc: { zh: '以手工杏仁凍、綠茶凍與聯名風格深受年輕族群喜愛。', en: 'Known for silky handmade almond and green tea jellies paired with oolong.' },
+        url: {
+          zh: 'https://www.wootea.com/',
+          en: 'https://www.wootea.com/?gad_source=1&gad_campaignid=14731598595&gbraid=0AAAAABIS61dvvjm64YfuHRgqswGNkfvsD&gclid=Cj0KCQiA3eLZBhCOARIsALiLcIfiLyCMFM9ficCsaKP4brFcmD4f3ritol04KOYXM8zqFbLB57MQUMkaAmV3EALw_wcB',
+        },
+      },
+      {
+        name: { zh: '鶴茶樓 Hechalou', en: 'Hechalou Tea' },
+        origin: { zh: '臺北', en: 'Taipei' },
+        signature: { zh: '鶴頂紅茶、芝麻糊凍那堤', en: 'Hechalou Black Tea, Sesame Jelly Latte' },
+        desc: { zh: '復古懷舊茶樓風格，獨創茶凍與芝麻糊凍口感極為迷人。', en: 'Retro tea parlor serving bold black teas and inventive dessert jellies.' },
+        url: 'https://hechaloutea.com.tw/',
+      },
+      {
+        name: { zh: '清心福全', en: 'Ching Shin Fu Chuan' },
+        origin: { zh: '臺南', en: 'Tainan' },
+        signature: { zh: '烏龍綠茶、優多綠茶', en: 'Oolong Green Tea, Yakult Green Tea' },
+        desc: { zh: '全台門市密度最高的經典品牌之一，清爽茶香深植人心。', en: 'One of Taiwan’s longest-running and most widely loved tea chains.' },
+        url: 'https://www.chingshin.tw/',
+      },
+      {
+        name: { zh: 'CoCo 都可', en: 'CoCo Fresh Tea & Juice' },
+        origin: { zh: '臺北', en: 'Taipei' },
+        signature: { zh: '百香雙響炮、奶茶三兄弟', en: 'Passion Fruit Tea Burst, Three Guys Milk Tea' },
+        desc: { zh: '走向國際的台灣手搖飲代表，酸甜果茶與經典配料超受歡迎。', en: 'Global ambassador of Taiwanese bubble tea famous for fruity blends.' },
+        url: 'https://www.coco-tea.com/',
+      },
+      {
+        name: { zh: '樺達奶茶', en: 'Huada Milk Tea' },
+        origin: { zh: '高雄', en: 'Kaohsiung' },
+        signature: { zh: '樺達奶茶、美容奶茶、益壽奶茶', en: 'Huada Classic, Beauty & Longevity Milk Tea' },
+        desc: { zh: '高雄鹽埕起家的老字號，以紅茶與普洱茶不同比例調和聞名。', en: 'Historic Kaohsiung milk tea icon blending black and Pu’er teas.' },
+        url: 'https://huadamilktea.com/',
+      },
+      {
+        name: { zh: '叮哥茶飲', en: 'Ding Go Tea' },
+        origin: { zh: '臺東', en: 'Taitung' },
+        signature: { zh: '洛神花茶、鹿野紅烏龍', en: 'Roselle Tea, Luye Red Oolong' },
+        desc: { zh: '花東旅遊必喝的在地茶飲品牌，結合台東洛神花與在地茶葉。', en: 'East coast’s signature tea chain highlighting Taitung roselle and oolong.' },
+        url: 'https://www.dinggotea.com/zh-tw',
+      },
+      {
+        name: { zh: '大茗本位製茶堂', en: 'Daming Tea' },
+        origin: { zh: '臺中', en: 'Taichung' },
+        signature: { zh: '酪梨奶蓋紅玉、烤糖蕎麥凍奶青', en: 'Avocado Cheese Foam Black Tea, Buckwheat Jelly Milk Tea' },
+        desc: { zh: '以獨家酪梨奶蓋與清爽蕎麥茶打響名號的質感茶飲品牌。', en: 'Modern Taichung tea house famed for signature avocado cheese foam and buckwheat tea.' },
+        url: 'https://www.damingtea.com/',
+      },
+      {
+        name: { zh: '龍角 Dragonhorn', en: 'Dragonhorn' },
+        origin: { zh: '臺北', en: 'Taipei' },
+        signature: { zh: '龍涎厚奶、小芋圓珍芋鮮奶', en: 'Dragonhorn Thick Milk Tea, Taro Pearl Fresh Milk' },
+        desc: { zh: '結合職人咖啡烘焙與濃醇茶奶比例，口感滑順且層次豐富。', en: 'Artisanal drink bar blending roasted tea craft with rich milk teas and taro pearls.' },
+        url: 'https://www.dragonhorn.com.tw/',
+      },
+      {
+        name: { zh: '季緣 CHI YUAN', en: 'CHI YUAN' },
+        origin: { zh: '臺北', en: 'Taipei' },
+        signature: { zh: '台灣松露紅玉、水蜜桃烏龍', en: 'Ruby Black Tea, White Peach Oolong' },
+        desc: { zh: '主打純粹高品質的台灣原葉茶，茶湯清香高雅、包裝具文青質感。', en: 'Refined Taiwanese leaf-tea brand celebrated for aromatic single-origin brews.' },
+        url: 'https://www.chiyuantea.com/',
+      },
+      {
+        name: { zh: '鮮茶道 Presotea', en: 'Presotea' },
+        origin: { zh: '臺北', en: 'Taipei' },
+        signature: { zh: '阿里山冰茶、琥珀烏龍', en: 'Alishan Iced Tea, Amber Oolong' },
+        desc: { zh: '首創以高壓茶葉萃茶機現點現萃，完整保留每杯茶葉的原香與新鮮。', en: 'Pioneering tea chain using espresso-style brewing machines for freshly extracted tea.' },
+        url: 'https://www.presotea.com/',
+      },
+      {
+        name: { zh: 'COMEBUY', en: 'COMEBUY' },
+        origin: { zh: '臺北', en: 'Taipei' },
+        signature: { zh: '海神、蘋果冰茶、粉條奶茶', en: 'Poseidon Tea, Apple Iced Tea, Noodle Jelly Milk Tea' },
+        desc: { zh: '以現萃茶聞名的老牌連鎖手搖飲，海神與粉條系列是長年熱銷必點。', en: 'Long-standing Taiwanese tea chain famed for freshly steeped Poseidon tea and chewy toppings.' },
+        url: 'https://www.comebuy2002.com.tw/',
+      },
+      {
+        name: { zh: '珍煮丹 Truedan', en: 'Truedan' },
+        origin: { zh: '臺北', en: 'Taipei' },
+        signature: { zh: '黑糖珍珠鮮奶、泰泰鮮奶茶', en: 'Brown Sugar Boba Milk, Thai Milk Tea' },
+        desc: { zh: '發跡自士林夜市的黑糖珍珠名店，手炒黑糖香氣濃郁、珍珠Q彈。', en: 'Born in Shilin Night Market, famed for aromatic caramelized brown sugar boba.' },
+        url: { zh: 'https://www.truedan.com.tw/', en: 'https://www.truedan.com.tw/en/' },
+      },
+      {
+        name: { zh: '再睡5分鐘 NAP TEA', en: 'NAP TEA' },
+        origin: { zh: '臺北', en: 'Taipei' },
+        signature: { zh: '日安紅厚奶歐蕾、棉被午茉綠', en: 'Good Morning Black Tea Latte, Cotton Milk Foam Green Tea' },
+        desc: { zh: '以療癒系厚奶蓋與茶香濃郁的歐蕾打響名號，是超人氣必排手搖品牌。', en: 'Beloved cozy tea brand known for ultra-thick milk foam and comforting tea lattes.' },
+        url: 'https://www.napteazzz.com/',
+      },
+      {
+        name: { zh: '老賴茶棧', en: 'Like Tea Shop' },
+        origin: { zh: '臺中', en: 'Taichung' },
+        signature: { zh: '老賴紅茶、豆香紅茶', en: 'Classic Black Tea, Soy Milk Black Tea' },
+        desc: { zh: '從台中第二市場起家的古早味老店，以香濃豆香紅茶最為經典。', en: 'Heritage Taichung market stall famed for nostalgic black tea and soy milk blends.' },
+        url: { zh: 'https://www.liketeashop.com/', en: 'https://www.liketeashop.com/en' },
+      },
+      {
+        name: { zh: '萬波島嶼紅茶', en: 'Wanpo Tea Shop' },
+        origin: { zh: '臺中', en: 'Taichung' },
+        signature: { zh: '島嶼紅茶、蘭葉那堤、紅豆粉粿鮮奶', en: 'Island Black Tea, Red Bean Jelly Fresh Milk' },
+        desc: { zh: '重現眷村人情味與復古美學的茶飲品牌，主打特色古早味配料。', en: 'Retro tea shop celebrating nostalgic Taiwanese flavors and classic red bean jelly.' },
+        url: { zh: 'https://wanpotea.com/', en: 'https://wanpotea.us/' },
+      },
+      {
+        name: { zh: '春水堂', en: 'Chun Shui Tang' },
+        origin: { zh: '臺中', en: 'Taichung' },
+        signature: { zh: '珍珠奶茶、功夫麵', en: 'Original Bubble Milk Tea, Kung Fu Noodles' },
+        desc: { zh: '台灣珍珠奶茶的經典代表之一，結合人文茶館空間與功夫茶點。', en: 'Iconic Taichung teahouse celebrated worldwide for pioneering bubble milk tea.' },
+        url: { zh: 'https://www.chunshuitang.com.tw/', en: 'https://www.chunshuitang.com.tw/en/' },
+      },
+      {
+        name: { zh: '翰林茶棧', en: 'Hanlin Tea Shop' },
+        origin: { zh: '臺南', en: 'Tainan' },
+        signature: { zh: '熊貓珍奶、國宴珍奶', en: 'Panda Bubble Milk Tea, State Banquet Boba' },
+        desc: { zh: '台南起家的經典茶飲品牌，黑白雙色珍珠的「熊貓珍奶」極具人氣。', en: 'Tainan heritage tea house famous for its black-and-white Panda bubble milk tea.' },
+        url: 'https://www.hanlin-tea.com.tw/',
+      },
+      {
+        name: { zh: '八曜和茶', en: 'Hachiyo Tea' },
+        origin: { zh: '臺中', en: 'Taichung' },
+        signature: { zh: '柚香覺醒 307、83 蜂巢奶茶', en: 'Grapefruit 307 Oolong, 83 Honeycomb Milk Tea' },
+        desc: { zh: '主打無咖啡因和風穀物茶與輕焙烏龍，清爽層次在全台極具人氣。', en: 'Japanese-inspired roasted grain and citrus oolong tea bar.' },
+        url: 'https://8yotea.com/',
+      },
+      {
+        name: { zh: '茶の魔手', en: 'Tea’s Magic' },
+        origin: { zh: '臺南', en: 'Tainan' },
+        signature: { zh: '山楂烏龍、台灣青茶', en: 'Hawthorn Oolong, Taiwan Green Tea' },
+        desc: { zh: '南台灣最具代表性的在地手搖飲品牌，價格親民且茶香厚實。', en: 'Southern Taiwan’s iconic neighborhood tea chain famed for hawthorn oolong.' },
+        url: 'https://www.teamagichand.com.tw/',
+      },
+    ];
+
+    // =========================================================
+    // 2.8 Taiwan Souvenirs & Shopping Data
+    // =========================================================
+    const SOUVENIR_ITEMS = [
+      {
+        name: { zh: '佳德鳳梨酥', en: 'Chia Te Bakery' },
+        region: { zh: '臺北', en: 'Taipei' },
+        desc: { zh: '台北最具代表性的排隊伴手禮名店，外皮酥香、內餡溫潤不甜膩。', en: 'Iconic Taipei souvenir bakery famed for golden buttery pineapple cakes.' },
+        url: 'https://www.google.com/maps/search/?api=1&query=%E4%BD%B3%E5%BE%B7%E9%B3%B3%E6%A2%A8%E9%85%A5',
+      },
+      {
+        name: { zh: '福源花生醬', en: 'Fuyuan Peanut Butter' },
+        region: { zh: '新竹', en: 'Hsinchu' },
+        desc: { zh: '新竹必買伴手禮，香濃顆粒花生醬抹吐司超迷人。', en: 'Iconic Hsinchu peanut butter prized for its rich roasted aroma.' },
+        url: 'https://www.google.com/maps/search/?api=1&query=%E7%A6%8F%E6%BA%90%E8%8A%B1%E7%94%9F%E9%86%AC',
+      },
+      {
+        name: { zh: '垂坤食品', en: 'Chuei Kun Snacks' },
+        region: { zh: '苗栗', en: 'Miaoli' },
+        desc: { zh: '苑裡必逛伴手禮名店，肉乾與海苔鬆餅超涮嘴。', en: 'Famous Yuanli snack shop packed with jerky and crispy treats.' },
+        url: 'https://www.google.com/maps/search/?api=1&query=%E5%9E%82%E5%9D%A4%E9%A3%9F%E5%93%81',
+      },
+      {
+        name: { zh: '太陽堂老店（太陽餅）', en: 'Tai Yang Tang Sun Cake' },
+        region: { zh: '臺中', en: 'Taichung' },
+        desc: { zh: '台中經典伴手禮老店，層次酥鬆的麥芽內餡入口即化。', en: 'Classic Taichung bakery famous for flaky malt-filled sun cakes.' },
+        url: 'https://www.google.com/maps/search/?api=1&query=%E5%A4%AA%E9%99%BD%E5%A0%82%E8%80%81%E5%BA%97',
+      },
+      {
+        name: { zh: '不二坊蛋黃酥', en: 'Bu Er Fang Egg Yolk Pastry' },
+        region: { zh: '彰化', en: 'Changhua' },
+        desc: { zh: '酥鬆外皮與鹹甜紅豆蛋黃內餡，中秋必搶伴手禮。', en: 'Flaky pastry filled with red bean paste and salted egg yolk.' },
+        url: 'https://www.google.com/maps/search/?api=1&query=%E4%B8%8D%E4%BA%8C%E5%9D%8A',
+      },
+      {
+        name: { zh: '18度C巧克力工房', en: 'Feeling 18 Chocolate' },
+        region: { zh: '南投', en: 'Nantou' },
+        desc: { zh: '埔里人氣甜點與伴手禮地標，生巧克力與義式冰淇淋必嚐。', en: 'Renowned Puli chocolatier famed for ganache and gelato.' },
+        url: 'https://www.google.com/maps/search/?api=1&query=18%E5%BA%A6C%E5%B7%A7%E5%85%8B%E5%8A%9B%E5%B7%A5%E6%88%BF',
+      },
+      {
+        name: { zh: '依蕾特布丁', en: 'Elate Pudding' },
+        region: { zh: '臺南', en: 'Tainan' },
+        desc: { zh: '台南安平人氣伴手禮，鮮奶布丁綿密滑順、奶香濃郁。', en: 'Beloved Anping souvenir shop known for silky fresh milk puddings.' },
+        url: 'https://www.google.com/maps/search/?api=1&query=%E4%BE%9D%E8%95%BE%E7%89%B9%E5%B8%83%E4%B8%81',
+      },
+      {
+        name: { zh: '不二緻果（高雄不二家）', en: 'Kaohsiung Buer Bakery' },
+        region: { zh: '高雄', en: 'Kaohsiung' },
+        desc: { zh: '高雄老字號伴手禮，招牌「真芋頭」蛋糕用料紮實深受歡迎。', en: 'Heritage Kaohsiung bakery prized for its rich taro layer cake.' },
+        url: 'https://www.google.com/maps/search/?api=1&query=%E4%B8%8D%E4%BA%8C%E7%B7%BB%E6%9E%9C',
+      },
+      {
+        name: { zh: '洄瀾薯道（花蓮薯）', en: 'Hualien Sweet Potato Shop' },
+        region: { zh: '花蓮', en: 'Hualien' },
+        desc: { zh: '花蓮經典伴手禮，採用在地黃金番薯製作，綿密香甜。', en: 'Classic Hualien souvenir bakery specializing in local sweet potato cakes.' },
+        url: 'https://www.google.com/maps/search/?api=1&query=%E6%B4%84%E7%80%BE%E8%96%AF%E9%81%93',
+      },
+      {
+        name: { zh: '曾記麻糬', en: 'Tseng Chi Mochi' },
+        region: { zh: '花蓮', en: 'Hualien' },
+        desc: { zh: '花蓮最具代表性的手工麻糬，花生與芝麻口味香氣十足。', en: 'Famous Hualien handmade mochi filled with peanut or sesame.' },
+        url: 'https://www.google.com/maps/search/?api=1&query=%E6%9B%BE%E8%A8%98%E9%BA%BB%E7%B3%AC',
+      },
+      {
+        name: { zh: '陳記麻糬', en: 'Chen Chi Mochi' },
+        region: { zh: '臺東', en: 'Taitung' },
+        desc: { zh: '台東排隊伴手禮，外皮軟Q、內餡豐富，旗魚鬆口味最具特色。', en: 'Beloved Taitung souvenir shop famous for fresh handmade mochi.' },
+        url: 'https://www.google.com/maps/search/?api=1&query=%E9%99%B3%E8%A8%98%E9%BA%BB%E7%B3%AC%20%E5%8F%B0%E6%9D%B1',
+      },
+      {
+        name: { zh: '光南大批發', en: 'Kuang Nan Wholesale' },
+        region: { zh: '全台連鎖', en: 'Nationwide' },
+        desc: { zh: '台灣人與旅客最愛逛的平價百貨，文具、3C周邊、零食與美妝一應俱全。', en: 'Popular Taiwanese chain store stocked with stationery, snacks, beauty, and accessories.' },
+        url: 'https://www.google.com/maps/search/?api=1&query=%E5%85%89%E5%8D%97%E5%A4%A7%E6%89%B9%E7%99%BC',
+      },
+      {
+        name: { zh: '萬家福', en: 'Wan Jia Fu' },
+        region: { zh: '在地賣場', en: 'Local Hypermarket' },
+        desc: { zh: '品項齊全的在地生活量販店，適合一次採買台灣零食、飲料與日用品伴手禮。', en: 'Local supermarket ideal for picking up Taiwanese snacks, drinks, and everyday treats.' },
+        url: 'https://www.google.com/maps/search/?api=1&query=%E8%90%AC%E5%AE%B6%E7%A6%8F',
+      },
+      {
+        name: { zh: '小北百貨', en: 'Showba Department Store' },
+        region: { zh: '全台連鎖', en: 'Nationwide (24H)' },
+        desc: { zh: '台灣具代表性的 24 小時生活百貨，五金日用品、零食飲料、在地小物應有盡有，隨時都能輕鬆挖寶。', en: 'Iconic 24-hour Taiwanese variety store stocked with snacks, drinks, household goods, and local finds.' },
+        url: 'https://www.google.com/maps/search/?api=1&query=%E5%B0%8F%E5%8C%97%E7%99%BE%E8%B2%A8',
+      },
+      {
+        name: { zh: '奕順軒', en: 'Yi Shun Xuan Bakery' },
+        region: { zh: '宜蘭', en: 'Yilan' },
+        desc: { zh: '宜蘭超人氣排隊伴手禮名店，招牌奶凍捲、牛舌餅與桂圓蛋糕深受在地人與旅客喜愛。', en: 'Beloved Yilan bakery famed for creamy Swiss rolls, ox-tongue pastries, and longan cakes.' },
+        url: 'https://www.google.com/maps/search/?api=1&query=%E5%A5%95%E9%A0%86%E8%BB%92',
+      },
+      {
+        name: { zh: '諾貝爾奶凍捲', en: 'Nobel Bakery' },
+        region: { zh: '宜蘭', en: 'Yilan' },
+        desc: { zh: '宜蘭礁溪與羅東經典必買伴手禮，以綿密蛋糕體包裹滑嫩鮮奶凍，草莓與芋頭口味最受歡迎。', en: 'Classic Yilan souvenir shop renowned for signature milk-jelly Swiss rolls in strawberry and taro flavors.' },
+        url: 'https://www.google.com/maps/search/?api=1&query=%E8%AB%BE%E8%B2%9D%E7%88%BE%E5%A5%B6%E5%87%8D%E6%8D%B2',
+      },
+      {
+        name: { zh: '亞尼克 YANNICK', en: 'Yannick' },
+        region: { zh: '新北・全台', en: 'New Taipei & Nationwide' },
+        desc: { zh: '發跡於萬里的台灣知名甜點品牌，以北海道奶霜打造的「亞尼克生乳捲」聞名全台，捷運站亦設有 YTM 販賣機。', en: 'Famous Taiwanese patisserie born in Wanli, celebrated nationwide for its Hokkaido fresh cream Swiss rolls.' },
+        url: 'https://www.google.com/maps/search/?api=1&query=%E4%BA%9E%E5%B0%BC%E5%85%8B%20%E7%94%9F%E4%B9%B3%E6%8D%B2',
+      },
+      {
+        name: { zh: '甜滿 L\'Atelier Lotus', en: 'L\'Atelier Lotus' },
+        region: { zh: '臺北', en: 'Taipei' },
+        desc: { zh: '永康街超人氣排隊伴手禮名店，以法式手法製作的香蔥牛軋餅聞名，外酥內軟不黏牙，深受海內外旅客喜愛。', en: 'Iconic Yongkang Street queue-worthy bakery famed for French-style scallion nougat crackers that are crisp and non-sticky.' },
+        url: 'https://www.google.com/maps/search/?api=1&query=%E7%94%9C%E6%BB%BF%20L%27Atelier%20Lotus',
+      },
+    ];
+
+    // =========================================================
+    // 3. Transportation Operators Data
+    // =========================================================
+    const TRANSPORT_ITEMS = [
+      {
+        id: 'tra',
+        badge: 'TRA · 環島鐵路',
+        tag: 'TAIWAN RAILWAY',
+        title: { zh: '臺灣鐵路（臺鐵）', en: 'Taiwan Railway (TRA)' },
+        desc: { zh: '串聯全台各縣市與支線小鎮的百年鐵道，適合搭乘自強號、區間車或觀光支線慢遊環島。', en: 'Century-old island-wide rail network linking major cities and charming branch lines.' },
+        gradient: 'from-[#1153A3]/15 via-[#E8F1FB] to-[#FFFFFF]',
+        logoUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/3/3e/Taiwan_Railways_Administration_Logo.svg/320px-Taiwan_Railways_Administration_Logo.svg.png',
+        logoAlt: 'Taiwan Railway Logo',
+        links: [
+          {
+            label: { zh: '官方網站 ↗', en: 'Official Site ↗' },
+            url: { zh: 'https://www.railway.gov.tw/', en: 'https://www.railway.gov.tw/tra-tip-web/tip?lang=EN_US' },
+          },
+          {
+            label: { zh: '動態地圖 ↗', en: 'Live Map ↗' },
+            url: 'https://railway.chienwen.net/taiwan/map',
+          },
+        ],
+      },
+      {
+        id: 'thsr',
+        badge: 'THSR · 西部高速',
+        tag: 'HIGH SPEED RAIL',
+        title: { zh: '台灣高鐵（THSR）', en: 'Taiwan High Speed Rail' },
+        desc: { zh: '最高時速 300 公里，從台北到左營最快僅需約 96 分鐘，是西部走廊最省時的移動首選。', en: 'Fastest way along the west coast—reach Kaohsiung from Taipei in as little as 96 minutes.' },
+        gradient: 'from-[#E1521F]/15 via-[#FDF0EB] to-[#FFFFFF]',
+        logoUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/f/f8/Taiwan_High_Speed_Rail_logo.svg/320px-Taiwan_High_Speed_Rail_logo.svg.png',
+        logoAlt: 'THSR Logo',
+        links: [
+          {
+            label: { zh: '官方網站 ↗', en: 'Official Site ↗' },
+            url: { zh: 'https://www.thsrc.com.tw/', en: 'https://en.thsrc.com.tw/' },
+          },
+          {
+            label: { zh: '網路訂票 ↗', en: 'Book Tickets ↗' },
+            url: { zh: 'https://irs.thsrc.com.tw/IMINT/', en: 'https://irs.thsrc.com.tw/IMINT/?locale=en' },
+          },
+        ],
+      },
+      {
+        id: 'tymetro',
+        badge: 'AIRPORT MRT · 機場捷運',
+        tag: 'TAOYUAN METRO',
+        title: { zh: '桃園機場捷運', en: 'Taoyuan Airport MRT' },
+        desc: { zh: '直達桃園國際機場、台北車站與高鐵桃園站，提供直達車與市區預辦登機服務。', en: 'Direct rail link connecting Taoyuan Airport, Taipei Main Station, and Taoyuan HSR.' },
+        gradient: 'from-[#8E248C]/15 via-[#F6ECF6] to-[#FFFFFF]',
+        logoUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/8/86/Taoyuan_Metro_logo.svg/320px-Taoyuan_Metro_logo.svg.png',
+        logoAlt: 'Taoyuan Metro Logo',
+        links: [
+          {
+            label: { zh: '官方網站 ↗', en: 'Official Site ↗' },
+            url: { zh: 'https://www.tymetro.com.tw/', en: 'https://www.tymetro.com.tw/tymetro-new/en/index.php' },
+          },
+        ],
+      },
+      {
+        id: 'taipeimetro',
+        badge: 'METRO · 大臺北捷運',
+        tag: 'TAIPEI METRO',
+        title: { zh: '臺北捷運', en: 'Taipei Metro (MRT)' },
+        desc: { zh: '綿密的捷運路網橫跨雙北各大商圈、夜市與河濱景點，乾淨準點且支援多元電子票證。', en: 'Clean, punctual metro network linking shopping districts, night markets, and landmarks across Taipei.' },
+        gradient: 'from-[#0B7BB7]/15 via-[#EAF5FB] to-[#FFFFFF]',
+        logoUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/5/5d/Taipei_Metro_logo.svg/320px-Taipei_Metro_logo.svg.png',
+        logoAlt: 'Taipei Metro Logo',
+        links: [
+          {
+            label: { zh: '官方網站 ↗', en: 'Official Site ↗' },
+            url: { zh: 'https://www.metro.taipei/', en: 'https://english.metro.taipei/' },
+          },
+          {
+            label: { zh: '路網圖 ↗', en: 'Route Map ↗' },
+            url: { zh: 'https://www.metro.taipei/cp.aspx?n=91974F2B13D997F1', en: 'https://english.metro.taipei/cp.aspx?n=1BE0AF76C79F9A38' },
+          },
+        ],
+      },
+      {
+        id: 'kmrt',
+        badge: 'KMRT · 高雄捷運',
+        tag: 'KAOHSIUNG METRO',
+        title: { zh: '高雄捷運', en: 'Kaohsiung Metro (KMRT)' },
+        desc: { zh: '紅橘雙線串聯左營高鐵、美麗島光之穹頂、西子灣與小港機場，輕鬆探索港都魅力。', en: 'Red and Orange lines linking Zuoying HSR, Formosa Boulevard, Sizihwan, and the airport.' },
+        gradient: 'from-[#0D88CE]/15 via-[#EAF4FB] to-[#FFFFFF]',
+        logoUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/c/c8/Kaohsiung_Metro_logo.svg/320px-Kaohsiung_Metro_logo.svg.png',
+        logoAlt: 'Kaohsiung Metro Logo',
+        links: [
+          {
+            label: { zh: '官方網站 ↗', en: 'Official Site ↗' },
+            url: { zh: 'https://www.krtc.com.tw/', en: 'https://www.krtc.com.tw/eng/' },
+          },
+        ],
+      },
+      {
+        id: 'klrt',
+        badge: 'KLRT · 環狀輕軌',
+        tag: 'KAOHSIUNG LIGHT RAIL',
+        title: { zh: '高雄輕軌', en: 'Kaohsiung Light Rail' },
+        desc: { zh: '成圓串聯駁二藝術特區、高雄港旅運中心、美術館與愛河灣，沿途風景悠閒迷人。', en: 'Circular tramway connecting Pier-2 Art Center, Cruise Terminal, and Love River Bay.' },
+        gradient: 'from-[#46B438]/15 via-[#EDF7EC] to-[#FFFFFF]',
+        logoUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/2/26/Kaohsiung_Light_Rail_logo.svg/320px-Kaohsiung_Light_Rail_logo.svg.png',
+        logoAlt: 'Kaohsiung Light Rail Logo',
+        links: [
+          {
+            label: { zh: '官方網站 ↗', en: 'Official Site ↗' },
+            url: { zh: 'https://www.krtc.com.tw/', en: 'https://www.krtc.com.tw/eng/' },
+          },
+        ],
+      },
+    ];
+
+    // =========================================================
+    // 3.5 Taiwan Scenic Trains Data
+    // =========================================================
+    const SCENIC_TRAINS_OVERVIEW = {
+      name: { zh: '觀光列車介紹', en: 'Scenic Trains Overview' },
+      route: { zh: '臺鐵官方總覽', en: 'TRA Official Guide' },
+      desc: { zh: '瀏覽臺鐵各款主題觀光列車的詳細介紹、車廂特色與營運資訊總覽。', en: 'Explore the official guide covering all Taiwan Railway themed scenic trains and features.' },
+      url: {
+        zh: 'https://www.trc.com.tw/tra-tip-web/tip/tip00N/tipN01/public/index/005?lang=ZH_TW',
+        en: 'https://www.trc.com.tw/tra-tip-web/tip/tip00N/tipN01/public/index/005?lang=EN_US',
+      },
+      isOfficial: true,
+    };
+
+    const SCENIC_TRAINS = [
+      {
+        name: { zh: '山嵐號', en: 'Shanlan (Mountain Mist)' },
+        route: { zh: '花東縱谷線', en: 'East Rift Valley' },
+        desc: { zh: '以台灣山巒與雲霧為靈感的觀光列車，行駛於花東縱谷，結合在地食材餐飲與療癒窗景。', en: 'Themed rail journey inspired by mountain mists, gliding through the scenic East Rift Valley.' },
+        url: 'https://www.trc.com.tw/tra-tip-web/tip/tip00P/tipP01/holiday/tourListDetail?lang=zh_TW&reqId=20260913000020',
+        isOfficial: false,
+      },
+      {
+        name: { zh: '海風號', en: 'Haifeng (Sea Breeze)' },
+        route: { zh: '西部海線', en: 'West Coast Line' },
+        desc: { zh: '馬卡龍湛藍綠車廂設計的甜點觀光列車，沿途欣賞台灣西部海岸夕陽與海風風情。', en: 'Pastel ocean-blue dessert train cruising along Taiwan’s western coastline.' },
+        url: {
+          zh: 'https://www.kkday.com/zh-tw/product/261726?cid=5193&ud1=DSA&ud2=product&ud3=sa&ud4=tw&ud5=20793808031&adid=10101010&gad_source=1&gad_campaignid=20793808031&gbraid=0AAAAADZji1DtiV8VeRnTIUqko6B68Sdyi&gclid=Cj0KCQiA3eLZBhCOARIsALiLcIdxg8NYZwlJ9j4Lr61E2gjbDchH3tWMbqgiQQRFx-40dLzDJwC_XPIaApQ2EALw_wcB',
+          en: 'https://www.kkday.com/tl/product/261726?cid=5193&ud1=DSA&ud2=product&ud3=sa&ud4=tw&ud5=20793808031&adid=10101010&gad_source=1&gad_campaignid=20793808031&gbraid=0AAAAADZji1DtiV8VeRnTIUqko6B68Sdyi&gclid=Cj0KCQiA3eLZBhCOARIsALiLcIdxg8NYZwlJ9j4Lr61E2gjbDchH3tWMbqgiQQRFx-40dLzDJwC_XPIaApQ2EALw_wcB',
+        },
+        isOfficial: false,
+      },
+      {
+        name: { zh: '鳴日號', en: 'The Future (Mingri)' },
+        route: { zh: '全台環島', en: 'Around Taiwan' },
+        desc: { zh: '榮獲國際設計大獎的五星級美學觀光列車，以黑橘尊榮配色打造頂級鐵道旅行體驗。', en: 'Award-winning luxury scenic train offering curated dining and bespoke island tours.' },
+        url: 'https://event.liontravel.com/zh-tw/railtour/future/index',
+        isOfficial: false,
+      },
+      {
+        name: { zh: '環島之星', en: 'Formosa Express' },
+        route: { zh: '全台環島', en: 'Around Taiwan' },
+        desc: { zh: '提供寬敞 360 度旋轉商務座椅、吧檯車廂與卡拉 OK 的經典環島觀光列車。', en: 'Vibrant round-island train featuring 360-degree seats, a lounge bar, and karaoke.' },
+        url: 'https://trip.eztravel.com.tw/activity/formosa/express/?p=express2&utm_source=google&utm_medium=ad_sem&AllianceID=201&SID=1&OUID=1664411201&gad_source=1&gad_campaignid=1664411201&gbraid=0AAAAAC2qCl_RSivpyEnHduT9K7BK2Omzy&gclid=Cj0KCQiA3eLZBhCOARIsALiLcIfIxefPdERQ0CT0Hk7GNkJjGlAXS-F1zfsJHuShP__04TdHmvA_q3oaAuIwEALw_wcB',
+        isOfficial: false,
+      },
+      {
+        name: { zh: '阿里山觀光小火車', en: 'Alishan Forest Railway' },
+        route: { zh: '嘉義－阿里山', en: 'Chiayi – Alishan' },
+        desc: { zh: '百年高山森林鐵路，穿越熱帶至溫帶林相，搭乘祝山線迎接絕美阿里山日出與雲海。', en: 'Historic alpine forest railway winding through cedar woods to iconic sunrises.' },
+        url: { zh: 'https://afrch.forest.gov.tw/', en: 'https://afrch.forest.gov.tw/EN/' },
+        isOfficial: true,
+      },
+      {
+        name: { zh: '藍皮解憂號', en: 'Breezy Blue' },
+        route: { zh: '南迴線', en: 'South-Link Line' },
+        desc: { zh: '保留復古開窗與吊扇設計的懷舊藍皮普快車，行駛南迴線擁抱太平洋海風與山海美景。', en: 'Nostalgic open-window vintage train traveling along the breathtaking South-Link coast.' },
+        url: {
+          zh: 'https://www.kkday.com/zh-tw/product/24011?cid=5193&ud1=DSA&ud2=product&ud3=sa&ud4=tw&ud5=20793808031&adid=10101010&gad_source=1&gad_campaignid=20793808031&gbraid=0AAAAADZji1DtiV8VeRnTIUqko6B68Sdyi&gclid=Cj0KCQiA3eLZBhCOARIsALiLcIdgr0YaR1lIkJ5K63o_6vp9xlqgB1f0c-8_emrBrXjsEzIiR3rsM5caAuluEALw_wcB',
+          en: 'https://www.kkday.com/tl/product/24011?cid=5193&ud1=DSA&ud2=product&ud3=sa&ud4=tw&ud5=20793808031&adid=10101010&gad_source=1&gad_campaignid=20793808031&gbraid=0AAAAADZji1DtiV8VeRnTIUqko6B68Sdyi&gclid=Cj0KCQiA3eLZBhCOARIsALiLcIdgr0YaR1lIkJ5K63o_6vp9xlqgB1f0c-8_emrBrXjsEzIiR3rsM5caAuluEALw_wcB',
+        },
+        isOfficial: false,
+      },
+    ];
+
+    // Official-style inline SVG marks for each transit operator (reliable offline/CORS-free)
+    // Clean, crisp vector SVG logos with sharp lines for each transit operator
+    function getOfficialLogoSvg(id) {
+      switch (id) {
+        case 'tra':
+          // 臺灣鐵路：清晰銳利的「工」字鋼軌斷面與四段外圓缺口比例
+          return `
+            <div class="flex items-center gap-3 px-1">
+              <svg viewBox="0 0 64 56" class="h-12 w-14 shrink-0" aria-hidden="true">
+                <!-- 外圓環（四個象限弧線，保留頂部與左右兩側缺口） -->
+                <path d="M27.5 6.5 A21 21 0 0 0 11 23.5" fill="none" stroke="#1153A3" stroke-width="4.4" stroke-linecap="butt" />
+                <path d="M36.5 6.5 A21 21 0 0 1 53 23.5" fill="none" stroke="#1153A3" stroke-width="4.4" stroke-linecap="butt" />
+                <path d="M11 30.5 A21 21 0 0 0 53 30.5" fill="none" stroke="#1153A3" stroke-width="4.4" stroke-linecap="butt" />
+                <!-- 中央橫線（與外圓缺口對齊，象徵「臺」字橫筆與軌枕） -->
+                <path d="M10 27 H26.5 M37.5 27 H54" stroke="#1153A3" stroke-width="3.6" stroke-linecap="butt" />
+                <!-- 內側上方水平線（連接外環與鋼軌頂部兩側） -->
+                <path d="M16 18.5 H24.5 M39.5 18.5 H48" stroke="#1153A3" stroke-width="2.8" stroke-linecap="butt" />
+                <!-- 中央工字鋼軌斷面（I-beam rail cross-section） -->
+                <path d="M26 15 C26 13.8 27 13 28.5 13 H35.5 C37 13 38 13.8 38 15 V17.5 C38 18.6 37 19.3 35.8 19.6 L34.6 20 V33.2 L42.5 35.8 C43.6 36.1 44 37.1 43.7 38 L43 39.2 H21 L20.3 38 C20 37.1 20.4 36.1 21.5 35.8 L29.4 33.2 V20 L28.2 19.6 C27 19.3 26 18.6 26 17.5 Z" fill="#1153A3" />
+                <!-- 底部明確鐵道線 -->
+                <path d="M13 51 H51" fill="none" stroke="#1153A3" stroke-width="1.5" stroke-linecap="square" />
+              </svg>
+              <div class="text-left leading-tight">
+                <div class="font-serif text-xs font-extrabold tracking-wide text-[#4A5056]">臺灣鐵路</div>
+                <div class="text-[10px] font-semibold tracking-wider text-[#1153A3]">Taiwan Railway</div>
+              </div>
+            </div>
+          `;
+        case 'thsr':
+          // 台灣高鐵：明確俐落的橘紅頂弧 + 左側四道速度線 + 右側灰褐流線
+          return `
+            <div class="flex items-center gap-3 px-1">
+              <svg viewBox="0 0 76 52" class="h-12 w-16 shrink-0" aria-hidden="true">
+                <path d="M26 15 C38 4, 57 4, 68 13 C55 9, 38 10, 26 15 Z" fill="#E1521F" />
+                <path d="M12 24 C17 18, 23 15, 25 17 C24 21, 19 23, 12 24 Z" fill="#E1521F" />
+                <path d="M9 30 C16 23, 27 19, 30 22 C28 27, 19 29, 9 30 Z" fill="#E1521F" />
+                <path d="M7 36 C15 29, 25 26, 27 29 C25 33, 16 35, 7 36 Z" fill="#E1521F" />
+                <path d="M6 42 C13 36, 22 33, 24 36 C22 40, 14 41, 6 42 Z" fill="#E1521F" />
+                <path d="M36 20 C50 18, 65 21, 74 27 C62 28, 49 25, 36 20 Z" fill="#8B7F6E" />
+                <path d="M33 27 C48 26, 63 30, 72 36 C59 36, 46 32, 33 27 Z" fill="#8B7F6E" />
+                <path d="M32 34 C46 34, 59 38, 67 44 C55 43, 43 39, 32 34 Z" fill="#8B7F6E" />
+              </svg>
+              <div class="text-left leading-tight">
+                <div class="font-serif text-xs font-extrabold tracking-wide text-[#4A5056]">台灣高鐵</div>
+                <div class="text-[10px] font-semibold tracking-wider text-[#E1521F]">THSR</div>
+              </div>
+            </div>
+          `;
+        case 'tymetro':
+          // 桃園機場捷運：俐落紫底圓徽 + 藍弧與紫弧 + 三道飛翼線條
+          return `
+            <div class="flex items-center gap-3 px-1">
+              <svg viewBox="0 0 64 52" class="h-12 w-14 shrink-0" aria-hidden="true">
+                <rect x="11" y="3" width="42" height="46" rx="13" fill="#8E248C" />
+                <circle cx="32" cy="26" r="16.5" fill="#FFFFFF" />
+                <path d="M29 12 C40 12, 47 20, 46 30 C43 24, 38 19, 31 18 Z" fill="#8E248C" />
+                <path d="M28 17 C20 18, 16 25, 18 33 C20 38, 26 40, 34 40 L32 32 C26 32, 23 28, 24 23 Z" fill="#184E9E" />
+                <path d="M27 25 L41 21 L38 25 L31 27 Z" fill="#184E9E" />
+                <path d="M33 30 L44 26 L41 30 L35 32 Z" fill="#184E9E" />
+                <path d="M36 34 L43 31 L41 34 L37 35 Z" fill="#184E9E" />
+              </svg>
+              <div class="text-left leading-tight">
+                <div class="font-serif text-xs font-extrabold italic text-[#2D362E]">metro</div>
+                <div class="text-[10px] font-bold italic text-[#8E248C]">Taoyuan</div>
+              </div>
+            </div>
+          `;
+        case 'taipeimetro':
+          // 台北捷運：乾淨明確的綠上藍下雙色斜向流線
+          return `
+            <div class="flex items-center gap-3 px-1">
+              <svg viewBox="0 0 76 52" class="h-12 w-16 shrink-0" aria-hidden="true">
+                <path d="M12 31 C19 29, 24 25, 29 17 C33 11, 38 10, 46 10 H62 L53 19 C46 19, 42 20, 38 27 C34 32, 29 33, 21 33 H10 Z" fill="#46B438" />
+                <path d="M18 43 L27 34 C34 34, 38 33, 42 26 C46 21, 51 20, 59 20 H70 L62 28 C55 28, 51 29, 47 36 C43 42, 38 43, 30 43 Z" fill="#0B7BB7" />
+              </svg>
+              <div class="text-left leading-tight">
+                <div class="font-serif text-xs font-extrabold tracking-wide text-[#2D362E]">台北捷運</div>
+                <div class="text-[10px] font-semibold text-[#0B7BB7]">METRO</div>
+              </div>
+            </div>
+          `;
+        case 'kmrt':
+          // 高雄捷運：俐落藍環包覆 K 字標誌
+          return `
+            <div class="flex items-center gap-3 px-1">
+              <svg viewBox="0 0 72 52" class="h-12 w-15 shrink-0" aria-hidden="true">
+                <path d="M10 35 C8 20, 23 9, 42 9 C54 9, 62 14, 64 21 L57 22 C54 16, 46 13, 35 14 C23 15, 16 23, 18 33 Z" fill="#0D88CE" />
+                <path d="M62 27 C64 38, 50 46, 33 46 C22 46, 15 43, 13 38 L21 37 C25 41, 35 42, 45 39 C53 37, 57 32, 56 28 Z" fill="#0D88CE" />
+                <path d="M27 17 H36 L33 25 H24 Z M38 17 H55 L42 26 H34 Z M21 37 L25 27 H34 L30 37 Z M33 27 H42 L53 37 H43 Z" fill="#0B5FA5" />
+                <path d="M12 27 H61" stroke="#0B5FA5" stroke-width="1.6" stroke-linecap="square" />
+              </svg>
+              <div class="text-left leading-tight">
+                <div class="font-serif text-xs font-extrabold tracking-wide text-[#0B5FA5]">高雄捷運</div>
+                <div class="text-[10px] font-semibold text-[#0D88CE]">KMRT</div>
+              </div>
+            </div>
+          `;
+        case 'klrt':
+        default:
+          // 高雄輕軌：明確俐落的 K 環徽 + 草綠環狀軌跡線
+          return `
+            <div class="flex items-center gap-3 px-1">
+              <svg viewBox="0 0 72 52" class="h-12 w-15 shrink-0" aria-hidden="true">
+                <path d="M12 34 C10 20, 24 10, 42 10 C54 10, 61 15, 63 22 L56 23 C53 17, 45 14, 35 15 C24 16, 17 24, 19 33 Z" fill="#0D88CE" />
+                <path d="M27 18 H36 L33 25 H24 Z M38 18 H54 L42 26 H34 Z M22 36 L26 27 H34 L30 36 Z M33 27 H42 L52 36 H43 Z" fill="#0B5FA5" />
+                <path d="M22 42 C36 48, 56 44, 62 31" fill="none" stroke="#46B438" stroke-width="4" stroke-linecap="round" />
+                <circle cx="62" cy="31" r="3.4" fill="#46B438" />
+              </svg>
+              <div class="text-left leading-tight">
+                <div class="font-serif text-xs font-extrabold tracking-wide text-[#389E2C]">高雄輕軌</div>
+                <div class="text-[10px] font-semibold text-[#0B5FA5]">KLRT</div>
+              </div>
+            </div>
+          `;
+      }
+    }
+
+    // Minimal inline train silhouette SVG fallback when external logo fails to load
+    function getTrainIllustration(id, accent) {
+      if (id === 'thsr') {
+        return `
+          <svg viewBox="0 0 360 160" class="h-full w-full opacity-90" fill="none">
+            <path d="M0 124 H360" stroke="${accent}" stroke-opacity="0.25" stroke-width="2" />
+            <path d="M0 132 H360" stroke="${accent}" stroke-opacity="0.15" stroke-width="1" />
+            <path d="M40 118 L245 118 C292 118 326 102 332 90 C320 74 282 64 235 64 L40 64 Z" fill="${accent}" fill-opacity="0.92" />
+            <path d="M40 94 H322" stroke="#B47B56" stroke-width="5" />
+            <path d="M40 101 H315" stroke="#2D362E" stroke-opacity="0.45" stroke-width="2" />
+            <path d="M262 72 C282 72 298 78 308 86 L252 86 Z" fill="#2D362E" fill-opacity="0.82" />
+            <rect x="64" y="75" width="32" height="12" rx="4" fill="#2D362E" fill-opacity="0.7" />
+            <rect x="108" y="75" width="32" height="12" rx="4" fill="#2D362E" fill-opacity="0.7" />
+            <rect x="152" y="75" width="32" height="12" rx="4" fill="#2D362E" fill-opacity="0.7" />
+            <rect x="196" y="75" width="32" height="12" rx="4" fill="#2D362E" fill-opacity="0.7" />
+          </svg>
+        `;
+      }
+      return `
+        <svg viewBox="0 0 360 160" class="h-full w-full opacity-90" fill="none">
+          <path d="M0 124 H360" stroke="${accent}" stroke-opacity="0.25" stroke-width="2" />
+          <path d="M0 132 H360" stroke="${accent}" stroke-opacity="0.15" stroke-width="1" />
+          <rect x="34" y="62" width="268" height="54" rx="14" fill="${accent}" fill-opacity="0.92" />
+          <rect x="34" y="96" width="268" height="5" fill="#2D362E" fill-opacity="0.28" />
+          <rect x="54" y="73" width="36" height="16" rx="4" fill="#2D362E" fill-opacity="0.75" />
+          <rect x="100" y="73" width="36" height="16" rx="4" fill="#2D362E" fill-opacity="0.75" />
+          <rect x="146" y="73" width="36" height="16" rx="4" fill="#2D362E" fill-opacity="0.75" />
+          <rect x="192" y="73" width="36" height="16" rx="4" fill="#2D362E" fill-opacity="0.75" />
+          <rect x="242" y="71" width="44" height="20" rx="5" fill="#2D362E" fill-opacity="0.82" />
+          <circle cx="88" cy="120" r="6" fill="#2D362E" fill-opacity="0.55" />
+          <circle cx="248" cy="120" r="6" fill="#2D362E" fill-opacity="0.55" />
+        </svg>
+      `;
+    }
+
+    // =========================================================
+    // 4. App State & Rendering
+    // =========================================================
+    let currentLang = 'zh';
+    let currentRegionFilter = 'all';
+    let selectedCountyId = 'taipei';
+    let currentPage = 'explore';
+
+    function switchPage(pageId) {
+      currentPage = pageId;
+
+      // Toggle visibility of each page section
+      document.querySelectorAll('.page-section').forEach((sec) => {
+        if (sec.id === pageId) {
+          sec.classList.remove('hidden');
+          sec.classList.remove('fade-in');
+          void sec.offsetWidth;
+          sec.classList.add('fade-in');
+        } else {
+          sec.classList.add('hidden');
+        }
+      });
+
+      // Only show Hero banner on the main "explore" page
+      const hero = document.getElementById('hero-section');
+      if (hero) hero.classList.toggle('hidden', pageId !== 'explore');
+
+      // Update Desktop nav tab active states
+      document.querySelectorAll('#main-nav .nav-tab').forEach((btn) => {
+        const active = btn.getAttribute('data-page') === pageId;
+        btn.className = active
+          ? 'nav-tab border-b-2 border-terracotta pb-0.5 text-terracotta font-semibold transition-colors hover:text-terracotta'
+          : 'nav-tab border-b-2 border-transparent pb-0.5 text-stone transition-colors hover:text-terracotta';
+      });
+
+      // Update Mobile nav tab active states
+      document.querySelectorAll('.sm\\:hidden .nav-tab').forEach((btn) => {
+        const active = btn.getAttribute('data-page') === pageId;
+        btn.className = active
+          ? 'nav-tab rounded-full px-3.5 py-1.5 bg-charcoal text-cream transition-all'
+          : 'nav-tab rounded-full px-3.5 py-1.5 text-stone hover:text-charcoal transition-all';
+      });
+
+      // Scroll smoothly to top of page
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function setLanguage(lang) {
+      currentLang = lang;
+      document.documentElement.lang = lang === 'zh' ? 'zh-Hant' : 'en';
+
+      // Update toggle pill UI
+      const btnZh = document.getElementById('btn-zh');
+      const btnEn = document.getElementById('btn-en');
+      if (lang === 'zh') {
+        btnZh.className = 'rounded-full px-3 py-1.5 transition-all bg-charcoal text-cream shadow-sm';
+        btnEn.className = 'rounded-full px-3 py-1.5 transition-all text-stone hover:text-charcoal';
+      } else {
+        btnEn.className = 'rounded-full px-3 py-1.5 transition-all bg-charcoal text-cream shadow-sm';
+        btnZh.className = 'rounded-full px-3 py-1.5 transition-all text-stone hover:text-charcoal';
+      }
+
+      renderStaticUI();
+      renderRegionFilters();
+      renderCountyChips();
+      updateMapVisuals();
+      renderCountyDetails();
+      renderDrinkBrands();
+      renderSouvenirs();
+      renderTransportCards();
+      renderScenicTrains();
+    }
+
+    function renderStaticUI() {
+      const t = UI[currentLang];
+      const setText = (id, text) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = text;
+      };
+      setText('nav-brand', t.navBrand);
+      setText('nav-sub', t.navSub);
+      setText('nav-explore', t.navExplore);
+      setText('nav-drinks', t.navDrinks);
+      setText('nav-souvenirs', t.navSouvenirs);
+      setText('nav-transport', t.navTransport);
+      setText('nav-trains', t.navTrains);
+      setText('mnav-explore', t.navExplore);
+      setText('mnav-drinks', t.navDrinks);
+      setText('mnav-souvenirs', t.navSouvenirs);
+      setText('mnav-transport', t.navTransport);
+      setText('mnav-trains', t.navTrains);
+      setText('hero-eyebrow', t.heroEyebrow);
+      setText('hero-title', t.heroTitle);
+      setText('hero-desc', t.heroDesc);
+      setText('map-eyebrow', t.mapEyebrow);
+      setText('map-title', t.mapTitle);
+      setText('map-subtitle', t.mapSubtitle);
+      setText('map-hint', t.mapHint);
+      setText('legend-selected', t.legendSelected);
+      setText('legend-hover', t.legendHover);
+      setText('quick-select-label', t.quickSelectLabel);
+      setText('label-lienchiang', t.labelLienchiang);
+      setText('label-kinmen', t.labelKinmen);
+      setText('label-penghu', t.labelPenghu);
+      setText('label-islands-group', t.labelIslandsGroup);
+      setText('drinks-eyebrow', t.drinksEyebrow);
+      setText('drinks-title', t.drinksTitle);
+      setText('drinks-subtitle', t.drinksSubtitle);
+      setText('souvenirs-eyebrow', t.souvenirsEyebrow);
+      setText('souvenirs-title', t.souvenirsTitle);
+      setText('souvenirs-subtitle', t.souvenirsSubtitle);
+      setText('trans-eyebrow', t.transEyebrow);
+      setText('trans-title', t.transTitle);
+      setText('trans-subtitle', t.transSubtitle);
+      setText('trans-note', t.transNote);
+      setText('trains-eyebrow', t.trainsEyebrow);
+      setText('trains-title', t.trainsTitle);
+      setText('trains-subtitle', t.trainsSubtitle);
+      setText('footer-copy', t.footerCopy);
+      setText('footer-note', '地圖資料：taiwan-atlas (TopoJSON) · 島嶼慢旅');
+    }
+
+    function renderRegionFilters() {
+      const container = document.getElementById('region-filters');
+      const regions = UI[currentLang].regions;
+      const keys = ['all', 'north', 'central', 'south', 'east', 'islands'];
+
+      container.innerHTML = keys
+        .map((key) => {
+          const isActive = currentRegionFilter === key;
+          const cls = isActive
+            ? 'bg-charcoal text-cream border-charcoal shadow-sm'
+            : 'bg-surface text-stone border-borderWarm hover:border-terracotta hover:text-terracotta';
+          return `
+            <button
+              type="button"
+              onclick="setRegionFilter('${key}')"
+              class="rounded-full border px-4 py-1.5 text-xs font-semibold transition-all sm:text-sm ${cls}"
+            >
+              ${regions[key]}
+            </button>
+          `;
+        })
+        .join('');
+    }
+
+    function setRegionFilter(regionKey) {
+      currentRegionFilter = regionKey;
+      renderRegionFilters();
+      renderCountyChips();
+      updateMapVisuals();
+    }
+
+    function renderCountyChips() {
+      const container = document.getElementById('county-chips');
+      const filtered =
+        currentRegionFilter === 'all'
+          ? COUNTY_DATA
+          : COUNTY_DATA.filter((c) => c.region === currentRegionFilter);
+
+      container.innerHTML = filtered
+        .map((c) => {
+          const isSelected = c.id === selectedCountyId;
+          const cls = isSelected
+            ? 'bg-sage text-cream border-sage font-semibold shadow-sm'
+            : 'bg-linen/70 text-charcoal border-borderWarm hover:border-terracotta hover:text-terracotta';
+          return `
+            <button
+              type="button"
+              onclick="selectCounty('${c.id}')"
+              class="rounded-full border px-3 py-1 text-xs transition-all ${cls}"
+            >
+              ${c.name[currentLang]}
+            </button>
+          `;
+        })
+        .join('');
+    }
+
+    function updateMapVisuals() {
+      document.querySelectorAll('.county-path').forEach((el) => {
+        const id = el.getAttribute('data-id');
+        const region = el.getAttribute('data-region');
+        el.classList.toggle('is-selected', id === selectedCountyId);
+        el.classList.toggle(
+          'is-dimmed',
+          currentRegionFilter !== 'all' && region !== currentRegionFilter && id !== selectedCountyId
+        );
+      });
+    }
+
+    function selectCounty(id) {
+      selectedCountyId = id;
+      updateMapVisuals();
+      renderCountyChips();
+      renderCountyDetails();
+    }
+
+    function renderCountyDetails() {
+      const county = COUNTY_DATA.find((c) => c.id === selectedCountyId) || COUNTY_DATA[0];
+      const t = UI[currentLang];
+      const regionName = t.regions[county.region];
+      const container = document.getElementById('county-details');
+
+      const mapUrl = (q) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+
+      const attractionsHtml = county.attractions
+        .map(
+          (a) => `
+          <article class="flex h-full flex-col justify-between rounded-xl border border-borderWarm/80 bg-cream/60 p-4 transition hover:border-terracotta/50 hover:bg-cream">
+            <div>
+              <h4 class="font-serif text-base font-bold text-charcoal">${a.name[currentLang]}</h4>
+              <p class="mt-1.5 text-xs leading-relaxed text-stone sm:text-sm">${a.desc[currentLang]}</p>
+            </div>
+            <div class="mt-4 flex flex-wrap items-center gap-3 text-xs font-semibold">
+              <a href="${mapUrl(a.mapQuery)}" target="_blank" rel="noopener noreferrer" class="text-terracotta transition hover:text-terracottaDark hover:underline">
+                ${t.googleMapBtn}
+              </a>
+              ${
+                a.url
+                  ? `<a href="${a.url}" target="_blank" rel="noopener noreferrer" class="text-sage transition hover:text-sageDark hover:underline">${t.officialSiteBtn}</a>`
+                  : ''
+              }
+            </div>
+          </article>
+        `
+        )
+        .join('');
+
+      const foodsHtml = county.foods
+        .map(
+          (f) => `
+          <article class="flex h-full flex-col justify-between rounded-xl border border-borderWarm/80 bg-linen/45 p-4 transition hover:border-terracotta/50 hover:bg-linen/70">
+            <div>
+              <h4 class="font-serif text-base font-bold text-charcoal">${f.name[currentLang]}</h4>
+              <p class="mt-1.5 text-xs leading-relaxed text-stone sm:text-sm">${f.desc[currentLang]}</p>
+            </div>
+            <div class="mt-4 text-xs font-semibold">
+              <a href="${mapUrl(f.mapQuery)}" target="_blank" rel="noopener noreferrer" class="text-terracotta transition hover:text-terracottaDark hover:underline">
+                ${t.googleMapBtn}
+              </a>
+            </div>
+          </article>
+        `
+        )
+        .join('');
+
+      // Re-trigger smooth fade animation
+      container.classList.remove('fade-in');
+      void container.offsetWidth;
+      container.innerHTML = `
+        <div class="border-b border-borderWarm/80 pb-5">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <span class="rounded-full bg-sage/15 px-3 py-1 text-xs font-semibold text-sageDark">${regionName}</span>
+          </div>
+          <h3 class="mt-3 font-serif text-2xl font-bold text-charcoal sm:text-3xl">${county.name[currentLang]}</h3>
+          <p class="mt-2 text-sm leading-relaxed text-stone sm:text-base">${county.intro[currentLang]}</p>
+        </div>
+
+        <div class="mt-6 grid grid-cols-1 gap-7 xl:grid-cols-2">
+          <!-- Attractions -->
+          <div>
+            <div class="mb-3.5 flex items-center gap-2">
+              <span class="inline-block h-2 w-2 rounded-full bg-sage"></span>
+              <h4 class="text-sm font-bold tracking-wide text-charcoal">${t.attractionsHeading}</h4>
+            </div>
+            <div class="grid grid-cols-1 gap-3.5">
+              ${attractionsHtml}
+            </div>
+          </div>
+
+          <!-- Local Eats -->
+          <div>
+            <div class="mb-3.5 flex items-center gap-2">
+              <span class="inline-block h-2 w-2 rounded-full bg-terracotta"></span>
+              <h4 class="text-sm font-bold tracking-wide text-charcoal">${t.foodsHeading}</h4>
+            </div>
+            <div class="grid grid-cols-1 gap-3.5">
+              ${foodsHtml}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function resolveUrl(url) {
+      if (typeof url === 'string') return url;
+      if (!url || typeof url !== 'object') return '#';
+      return url[currentLang] || url.zh || url.en || '#';
+    }
+
+    function renderDrinkBrands() {
+      const container = document.getElementById('drinks-grid');
+      if (!container) return;
+      const t = UI[currentLang];
+      container.innerHTML = DRINK_BRANDS.map(
+        (d) => `
+          <article class="flex h-full flex-col justify-between rounded-card border border-borderWarm bg-surface p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-terracotta/50 hover:shadow-md">
+            <div>
+              <div class="flex items-start justify-between gap-2">
+                <h3 class="font-serif text-lg font-bold text-charcoal">${d.name[currentLang]}</h3>
+                <span class="shrink-0 rounded-full bg-sage/15 px-2.5 py-0.5 text-[11px] font-semibold text-sageDark">${d.origin[currentLang]}</span>
+              </div>
+              <p class="mt-2 text-xs font-semibold text-terracotta">★ ${d.signature[currentLang]}</p>
+              <p class="mt-2 text-xs leading-relaxed text-stone sm:text-sm">${d.desc[currentLang]}</p>
+            </div>
+            <div class="mt-4 border-t border-borderWarm/70 pt-3 text-xs font-semibold">
+              <a
+                href="${resolveUrl(d.url)}"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-charcoal underline decoration-sand underline-offset-4 transition hover:text-terracotta hover:decoration-terracotta"
+              >
+                ${t.officialSiteBtn}
+              </a>
+            </div>
+          </article>
+        `
+      ).join('');
+    }
+
+    function renderSouvenirs() {
+      const container = document.getElementById('souvenirs-grid');
+      if (!container) return;
+      const t = UI[currentLang];
+      container.innerHTML = SOUVENIR_ITEMS.map(
+        (s) => `
+          <article class="flex h-full flex-col justify-between rounded-card border border-borderWarm bg-surface p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-terracotta/50 hover:shadow-md">
+            <div>
+              <div class="flex items-start justify-between gap-2">
+                <h3 class="font-serif text-lg font-bold text-charcoal">${s.name[currentLang]}</h3>
+                <span class="shrink-0 rounded-full bg-terracotta/15 px-2.5 py-0.5 text-[11px] font-semibold text-terracottaDark">${s.region[currentLang]}</span>
+              </div>
+              <p class="mt-2.5 text-xs leading-relaxed text-stone sm:text-sm">${s.desc[currentLang]}</p>
+            </div>
+            <div class="mt-4 border-t border-borderWarm/70 pt-3 text-xs font-semibold">
+              <a
+                href="${s.url}"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-terracotta transition hover:text-terracottaDark hover:underline"
+              >
+                ${t.googleMapBtn}
+              </a>
+            </div>
+          </article>
+        `
+      ).join('');
+    }
+
+    function renderScenicTrains() {
+      const container = document.getElementById('trains-grid');
+      if (!container) return;
+      const t = UI[currentLang];
+
+      const overviewUrl = resolveUrl(SCENIC_TRAINS_OVERVIEW.url);
+
+      const overviewHtml = `
+        <article class="col-span-full flex flex-col justify-between gap-4 rounded-card border border-sage/35 bg-linen/55 p-6 shadow-sm sm:flex-row sm:items-center">
+          <div>
+            <span class="inline-block rounded-full bg-sage/15 px-3 py-1 text-[11px] font-semibold text-sageDark">${SCENIC_TRAINS_OVERVIEW.route[currentLang]}</span>
+            <h3 class="mt-2.5 font-serif text-xl font-bold text-charcoal sm:text-2xl">${SCENIC_TRAINS_OVERVIEW.name[currentLang]}</h3>
+            <p class="mt-1.5 max-w-2xl text-xs leading-relaxed text-stone sm:text-sm">${SCENIC_TRAINS_OVERVIEW.desc[currentLang]}</p>
+          </div>
+          <div class="shrink-0">
+            <a
+              href="${overviewUrl}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center rounded-full bg-sage px-5 py-2.5 text-xs font-semibold text-cream shadow-sm transition hover:bg-sageDark sm:text-sm"
+            >
+              ${t.officialSiteBtn}
+            </a>
+          </div>
+        </article>
+        <hr class="col-span-full my-1 border-t border-borderWarm" />
+      `;
+
+      const trainsHtml = SCENIC_TRAINS.map((tr) => {
+        const targetUrl = resolveUrl(tr.url);
+        const linkText = tr.isOfficial ? t.officialSiteBtn : t.bookingBtn;
+        return `
+          <article class="flex h-full flex-col justify-between rounded-card border border-borderWarm bg-surface p-6 shadow-sm transition hover:-translate-y-0.5 hover:border-sage/60 hover:shadow-md">
+            <div>
+              <span class="inline-block rounded-full bg-sage/15 px-3 py-1 text-[11px] font-semibold text-sageDark">${tr.route[currentLang]}</span>
+              <h3 class="mt-3 font-serif text-xl font-bold text-charcoal">${tr.name[currentLang]}</h3>
+              <p class="mt-2 text-xs leading-relaxed text-stone sm:text-sm">${tr.desc[currentLang]}</p>
+            </div>
+            <div class="mt-5 border-t border-borderWarm/70 pt-3.5 text-xs font-semibold">
+              <a
+                href="${targetUrl}"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-charcoal underline decoration-sand underline-offset-4 transition hover:text-terracotta hover:decoration-terracotta"
+              >
+                ${linkText}
+              </a>
+            </div>
+          </article>
+        `;
+      }).join('');
+
+      container.innerHTML = overviewHtml + trainsHtml;
+    }
+
+    function renderTransportCards() {
+      const container = document.getElementById('transport-grid');
+      container.innerHTML = TRANSPORT_ITEMS.map(
+        (item) => `
+          <article class="flex h-full flex-col overflow-hidden rounded-card border border-borderWarm bg-surface shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
+            <!-- Top Visual Banner -->
+            <div class="relative h-44 w-full overflow-hidden bg-gradient-to-br ${item.gradient}">
+              <div class="relative z-10 flex h-full w-full items-center justify-center p-6">
+                <div class="flex max-h-24 max-w-[260px] items-center justify-center rounded-2xl bg-surface/95 px-5 py-3.5 shadow-md ring-1 ring-white/40">
+                  <img
+                    src="${item.logoUrl}"
+                    alt="${item.logoAlt}"
+                    loading="lazy"
+                    class="max-h-16 max-w-[210px] object-contain"
+                    onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
+                  />
+                  <div style="display:none;" class="items-center justify-center">
+                    ${getOfficialLogoSvg(item.id)}
+                  </div>
+                </div>
+              </div>
+              <span class="absolute bottom-3 left-3 z-20 rounded-full bg-charcoal/80 px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-cream backdrop-blur-sm">
+                ${item.badge}
+              </span>
+            </div>
+
+            <!-- Card Content -->
+            <div class="flex flex-1 flex-col justify-between p-5">
+              <div>
+                <p class="text-[11px] font-bold uppercase tracking-[0.16em] text-terracotta">${item.tag}</p>
+                <h3 class="mt-1 font-serif text-lg font-bold leading-snug text-charcoal">${item.title[currentLang]}</h3>
+                <p class="mt-2 text-xs leading-relaxed text-stone sm:text-sm">${item.desc[currentLang]}</p>
+              </div>
+              <div class="mt-5 flex flex-wrap items-center gap-4 border-t border-borderWarm/70 pt-3.5 text-xs font-semibold">
+                ${item.links
+                  .map(
+                    (l) => `
+                      <a href="${resolveUrl(l.url)}" target="_blank" rel="noopener noreferrer" class="text-charcoal underline decoration-sand underline-offset-4 transition hover:text-terracotta hover:decoration-terracotta">
+                        ${l.label[currentLang]}
+                      </a>
+                    `
+                  )
+                  .join('')}
+              </div>
+            </div>
+          </article>
+        `
+      ).join('');
+    }
+
+    // =========================================================
+    // 5. D3 + TopoJSON Map Initialization (22 Counties/Cities)
+    // =========================================================
+    const TOPO_URL = 'https://cdn.jsdelivr.net/npm/taiwan-atlas/counties-10t.json';
+
+    function resolveCountyByRawName(rawName) {
+      if (!rawName) return null;
+      const normalized = String(rawName).trim().replace(/^台/, '臺');
+      return (
+        COUNTY_DATA.find(
+          (c) =>
+            c.name.zh === normalized ||
+            c.name.zh === rawName ||
+            (Array.isArray(c.aliases) &&
+              c.aliases.some((a) => a === rawName || a === normalized || a.replace(/^台/, '臺') === normalized))
+        ) || null
+      );
+    }
+
+    async function initMapEvents() {
+      const mapWrap = document.getElementById('mapWrap');
+      const statusText = document.getElementById('statusText');
+      const tooltip = document.getElementById('map-tooltip');
+
+      if (!mapWrap || typeof d3 === 'undefined' || typeof topojson === 'undefined') {
+        if (statusText) statusText.textContent = '無法載入地圖函式庫，請確認網路連線。';
+        return;
+      }
+
+      try {
+        const res = await fetch(TOPO_URL);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const topo = await res.json();
+        const objectKey = Object.keys(topo.objects)[0];
+        const geo = topojson.feature(topo, topo.objects[objectKey]);
+
+        const width = 420;
+        const height = 520;
+        // 針對台灣本島與澎湖群島做微幅放大，同時保留金門、馬祖在畫布內
+        const mainGeo = {
+          type: 'FeatureCollection',
+          features: geo.features.filter((f) => {
+            const raw = (f.properties && (f.properties.COUNTYNAME || f.properties.name)) || '';
+            return !raw.includes('連江') && !raw.includes('金門');
+          }),
+        };
+        const projection = d3.geoMercator().fitExtent(
+          [[6, 8], [width - 6, height - 8]],
+          mainGeo.features.length ? mainGeo : geo
+        );
+        const pathGen = d3.geoPath().projection(projection);
+
+        if (statusText) statusText.remove();
+
+        const svg = d3
+          .select(mapWrap)
+          .append('svg')
+          .attr('id', 'taiwan-svg')
+          .attr('viewBox', `0 0 ${width} ${height}`)
+          .attr('class', 'h-auto w-full select-none')
+          .attr('role', 'img')
+          .attr('aria-label', '台灣縣市互動地圖');
+
+        svg
+          .selectAll('path.county-path')
+          .data(geo.features)
+          .join('path')
+          .attr('class', 'county-path')
+          .attr('d', pathGen)
+          .each(function (d) {
+            const props = (d && d.properties) || {};
+            const rawName = props.COUNTYNAME || props.name || props.COUNTYENG || '';
+            const county = resolveCountyByRawName(rawName);
+            const id = county ? county.id : rawName;
+            d._countyId = id;
+            d._county = county;
+            d3.select(this)
+              .attr('data-id', id)
+              .attr('data-region', county ? county.region : 'other');
+          })
+          .on('mouseenter', function (event, d) {
+            if (!tooltip) return;
+            const label = d._county
+              ? d._county.name[currentLang]
+              : (d.properties && (d.properties.COUNTYNAME || d.properties.name)) || '';
+            if (!label) return;
+            tooltip.textContent = label;
+            tooltip.classList.remove('hidden');
+            positionTooltip(event);
+          })
+          .on('mousemove', function (event) {
+            if (!tooltip) return;
+            positionTooltip(event);
+          })
+          .on('mouseleave', function () {
+            if (!tooltip) return;
+            tooltip.classList.add('hidden');
+          })
+          .on('click', function (event, d) {
+            if (!d || !d._countyId) return;
+            selectCounty(d._countyId);
+          });
+      } catch (err) {
+        console.error('TopoJSON map load failed:', err);
+        if (statusText) {
+          statusText.textContent = '無法載入縣市邊界資料（taiwan-atlas），請確認網路連線或改用上方／下方縣市按鈕切換。';
+        }
+      }
+    }
+
+    function positionTooltip(event) {
+      const tooltip = document.getElementById('map-tooltip');
+      const mapWrap = document.getElementById('mapWrap');
+      if (!tooltip || !mapWrap) return;
+
+      // Ensure tooltip lives directly under body so ancestor transforms/clipping never offset fixed coords
+      if (tooltip.parentElement !== document.body) {
+        document.body.appendChild(tooltip);
+      }
+
+      const rect = tooltip.getBoundingClientRect();
+      const tipW = rect.width || 90;
+      const tipH = rect.height || 30;
+      const x = Math.min(Math.max(event.clientX - tipW / 2, 12), window.innerWidth - tipW - 12);
+      const y = Math.min(Math.max(event.clientY - tipH - 12, 12), window.innerHeight - tipH - 12);
+      tooltip.style.left = `${x}px`;
+      tooltip.style.top = `${y}px`;
+      tooltip.style.transform = 'none';
+    }
+
+    // Boot
+    window.addEventListener('DOMContentLoaded', () => {
+      setLanguage('zh');
+      switchPage('explore');
+      initMapEvents();
+    });
+  </script>
+</body>
+</html>
